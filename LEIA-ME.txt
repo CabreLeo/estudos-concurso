@@ -15,7 +15,7 @@ COMO USAR (receita anti-procrastinação)
 
 ENDEREÇO DO APP (já publicado): https://cabreleo.github.io/estudos-concurso/
   Repositório: https://github.com/CabreLeo/estudos-concurso
-  (As partes 1 e 2 abaixo já foram feitas; a partir da Parte 2 é só instalar no celular.)
+  (A Parte 1 abaixo, de publicar, já foi feita: é só seguir a Parte 2 para instalar no celular.)
   Atualizar pelo PC com Git: na pasta F:\Estudos Concurso, aumente a VERSAO do sw.js e rode
     git add -A ; git commit -m "atualiza conteúdo" ; git push
 
