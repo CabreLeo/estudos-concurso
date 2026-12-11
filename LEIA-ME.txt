@@ -16,8 +16,7 @@ COMO USAR (receita anti-procrastinação)
 ENDEREÇO DO APP (já publicado): https://cabreleo.github.io/estudos-concurso/
   Repositório: https://github.com/CabreLeo/estudos-concurso
   (A Parte 1 abaixo, de publicar, já foi feita: é só seguir a Parte 2 para instalar no celular.)
-  Atualizar pelo PC com Git: na pasta F:\Estudos Concurso, aumente a VERSAO do sw.js e rode
-    git add -A ; git commit -m "atualiza conteúdo" ; git push
+  Para publicar mudanças, veja "ATUALIZAR O APP" mais abaixo.
 
 
 =====================================================================
@@ -69,11 +68,31 @@ PARTE 3 – Levar o progresso do PC para o celular
   Faça o mesmo no sentido contrário quando quiser voltar a estudar no PC.
   Dica: depois de publicado, use sempre o celular como aparelho principal e faça um backup por semana.
 
-ATUALIZAR O APP (quando houver aulas/questões novas)
-  1. Abra o arquivo sw.js e aumente o número da VERSAO (ex.: 'rumo-ao-banco-v3' -> 'rumo-ao-banco-v4').
-  2. No GitHub: "Add file" > "Upload files", arraste os arquivos alterados (mantendo as pastas) e "Commit changes".
-  3. No celular, abra o app com internet; feche e abra de novo para carregar a versão nova.
-  O progresso NÃO se perde ao atualizar.
+ATUALIZAR O APP (quando houver aulas, questões ou qualquer mudança)
+  Publicar uma versão nova (no PC):
+  1. Faça as mudanças nos arquivos.
+  2. Abra o arquivo versao.js e mude SÓ o que está entre as chaves:
+       "numero": aumente (ex.: "1.1" -> "1.2")   ·   "data": a data de hoje (AAAA-MM-DD)
+       "novidades": um resumo curto do que mudou (aparece para quem atualizar).
+     O nome do cache do sw.js usa esse número automaticamente: não precisa mexer no sw.js.
+     (Só se criar um ARQUIVO NOVO: inclua o caminho dele na lista ARQUIVOS do sw.js.)
+  3. Envie para o GitHub, no PowerShell:
+       cd "F:\Estudos Concurso"
+       git add -A
+       git commit -m "versão 1.2: o que mudou"
+       git push
+     (ou pelo site: "Add file" > "Upload files", arraste os arquivos alterados e "Commit changes").
+  4. Em 1 a 3 minutos a versão nova está no ar.
+
+  Receber a versão nova (no celular):
+  - Ao abrir o app com internet, ele confere sozinho e, se houver versão nova, mostra um aviso discreto
+    na tela inicial e uma bolinha amarela no ☰. Ele nunca atualiza no meio de uma questão.
+  - Toque no aviso, ou em ☰ > "Checar atualizações": o app baixa a versão nova, apaga só o cache antigo
+    e recarrega, mostrando "Atualizado para a versão X" com as novidades.
+  - A versão instalada aparece no rodapé do menu ☰.
+  - O progresso NÃO se perde: ele fica no armazenamento do app, que a atualização não toca. Mesmo assim,
+    antes de cada atualização o app guarda uma cópia de segurança do progresso no próprio aparelho.
+  - Às vezes o navegador já baixa a versão nova sozinho em segundo plano; aí ela aparece na próxima abertura.
 
 
 =====================================================================

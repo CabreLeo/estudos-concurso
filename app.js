@@ -262,6 +262,7 @@ function telaInicio() {
     <button class="btn verde" id="bInstalar" ${pedidoInstalar ? '' : 'hidden'}>📲 Instalar app</button>
   </div>`);
   document.getElementById('bInstalar').onclick = instalar;
+  if (typeof novaVersao !== 'undefined' && novaVersao) marcarNovidade();
   document.getElementById('b10').onclick = () => iniciarQuiz(selecionar(10), '10 questões rápidas');
   document.getElementById('b3').onclick = () => iniciarQuiz(selecionar(3), 'Só 3 questões', { semDesculpa: true });
   if (rev) document.getElementById('bRev').onclick = () => iniciarQuiz(pendentesRevisao().slice(0, 10), 'Revisão dos erros', { revisao: true });
@@ -640,7 +641,14 @@ function abrirMenu() {
       <button class="btn sec" id="mConq">🏅 Conquistas</button>
       <button class="btn sec" id="mSom">${S.cfg.som ? '🔊 Som: ligado' : '🔇 Som: desligado'}</button>
       ${pedidoInstalar ? '<button class="btn verde" id="mInst">📲 Instalar app</button>' : ''}
-    </div></div>`);
+      <button class="btn ${novaVersao ? 'verde' : 'sec'}" id="mAtu">${novaVersao ? '🔄 Atualizar para a versão ' + novaVersao.numero : '🔄 Checar atualizações'}</button>
+    </div>
+    <div class="peq" style="margin-top:12px;text-align:center">Versão ${VERSAO_APP.numero}${VERSAO_APP.data ? ' · ' + dataBR(VERSAO_APP.data) : ''}</div></div>`);
+  document.getElementById('mAtu').onclick = () => {
+    if (novaVersao) { atualizarAgora(novaVersao); return; }
+    const b = document.getElementById('mAtu'); b.textContent = '⏳ Checando…'; b.disabled = true;
+    checarAtualizacoes(true).finally(() => { if (document.getElementById('mAtu') === b) { b.disabled = false; b.textContent = novaVersao ? '🔄 Atualizar para a versão ' + novaVersao.numero : '🔄 Checar atualizações'; } });
+  };
   document.getElementById('mFechar').onclick = fecharOverlay;
   ov.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.cfg.fonte = b.dataset.f; salvar(); topo(); abrirMenu(); });
   document.getElementById('mTut').onclick = () => abrirTutorial();
@@ -705,7 +713,87 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && P.
 
 /* ---------- app instalável (PWA): só funciona em http/https, não em file:// ---------- */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // updateViaCache 'none': ao procurar atualização, sw.js e versao.js vêm sempre do site, nunca do cache do navegador
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
+}
+
+/* ---------- versão e atualizações ---------- */
+const VERSAO_APP = window.APP_VERSAO || { numero: '?', data: '', novidades: [] };
+const KEY_BKP_ATUALIZ = 'rumoaobanco_backup_antes_da_atualizacao';
+const dataBR = d => d ? d.split('-').reverse().join('/') : '';
+let novaVersao = null;                        // versão publicada, se for diferente da instalada
+
+async function versaoPublicada() {
+  const r = await fetch('versao.js?nc=' + Date.now(), { cache: 'no-store' });   // ?nc= faz o service worker ir ao site
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const t = await r.text();
+  const ini = t.indexOf('{', t.indexOf('APP_VERSAO'));       // os dados vêm depois de "APP_VERSAO =" (o comentário também tem chaves)
+  return JSON.parse(t.slice(ini, t.lastIndexOf('}') + 1));
+}
+function marcarNovidade() {
+  document.getElementById('menuBtn').classList.toggle('tem-novidade', !!novaVersao);
+  const velho = document.getElementById('avisoVersao'); if (velho) velho.remove();
+  const ini = app.querySelector('.boasvindas');            // aviso discreto só na tela inicial
+  if (novaVersao && ini) {
+    const b = document.createElement('button');
+    b.id = 'avisoVersao'; b.className = 'aviso-versao';
+    b.innerHTML = '🔄 Versão ' + novaVersao.numero + ' disponível · <b>toque para atualizar</b>';
+    b.onclick = () => atualizarAgora(novaVersao);
+    ini.parentNode.insertBefore(b, ini);
+  }
+}
+async function checarAtualizacoes(manual) {
+  if (!location.protocol.startsWith('http')) {
+    if (manual) toast('Esta é a cópia do PC aberta pelo arquivo. A atualização funciona no app instalado pelo endereço do site.');
+    return;
+  }
+  if (!navigator.onLine) { if (manual) toast('📡 Sem internet agora. Conecte e tente de novo. (O app continua funcionando offline.)'); return; }
+  let pub;
+  try { pub = await versaoPublicada(); }
+  catch (e) { if (manual) toast('📡 Não consegui falar com o site agora. Tente de novo daqui a pouco.'); return; }
+  if (pub.numero === VERSAO_APP.numero) {
+    novaVersao = null; marcarNovidade();
+    if (manual) toast('✅ Você já está na versão mais recente (' + pub.numero + ').');
+    return;
+  }
+  novaVersao = pub; marcarNovidade();
+  if (manual) atualizarAgora(pub);
+}
+async function atualizarAgora(pub) {
+  // 1) backup de segurança do progresso (o localStorage NÃO é apagado na atualização; isto é só garantia extra)
+  salvar();
+  try { localStorage.setItem(KEY_BKP_ATUALIZ, JSON.stringify({ de: VERSAO_APP.numero, para: pub.numero, quando: new Date().toISOString(), progresso: localStorage.getItem(KEY) })); } catch (e) {}
+  try { sessionStorage.setItem('rumoaobanco_atualizando_de', VERSAO_APP.numero); } catch (e) {}
+  fecharOverlay();
+  toast('🔄 Atualizando para a versão ' + pub.numero + '… (seu progresso fica salvo)');
+  let recarregou = false;
+  const recarregar = () => { if (!recarregou) { recarregou = true; location.reload(); } };
+  // 2) o service worker novo baixa a versão nova, apaga o cache antigo e assume (skipWaiting + clients.claim)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', recarregar);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      // o navegador pode já ter baixado a versão nova em segundo plano: nesse caso é só recarregar
+      if (await caches.has('rumo-ao-banco-' + pub.numero) && !(reg && (reg.installing || reg.waiting))) { recarregar(); return; }
+    } catch (e) {}
+  }
+  // 3) plano B: se em 15 s o novo service worker não assumir, apaga só os caches do app e recarrega do site
+  setTimeout(async () => {
+    if (recarregou) return;
+    try { const ks = await caches.keys(); await Promise.all(ks.filter(k => k.startsWith('rumo-ao-banco-')).map(k => caches.delete(k))); } catch (e) {}
+    recarregar();
+  }, 15000);
+}
+function avisarSeAtualizou() {                 // roda ao abrir: mostra o resultado de uma atualização recém-feita
+  let de = null; try { de = sessionStorage.getItem('rumoaobanco_atualizando_de'); sessionStorage.removeItem('rumoaobanco_atualizando_de'); } catch (e) {}
+  if (!de) return;
+  if (de !== VERSAO_APP.numero) {
+    toast('✅ <b>Atualizado para a versão ' + VERSAO_APP.numero + '!</b> Seu progresso continua aqui.' +
+      (VERSAO_APP.novidades && VERSAO_APP.novidades.length ? '<br><span class="peq">Novidades: ' + VERSAO_APP.novidades.join(' · ') + '</span>' : ''), true);
+  } else {
+    toast('Não consegui atualizar agora. Tente "Checar atualizações" de novo com uma internet melhor.');
+  }
 }
 let pedidoInstalar = null;                 // Chrome/Android: guarda o convite para mostrar o botão "Instalar"
 window.addEventListener('beforeinstallprompt', e => {
@@ -723,6 +811,8 @@ function instalar() {
 topo(); pomoTxt(); telaInicio();
 let tutVisto = false; try { tutVisto = !!localStorage.getItem(TUT_KEY); } catch (e) {}
 if (!tutVisto) abrirTutorial();                  // primeira abertura: mostra o tutorial uma vez
+avisarSeAtualizou();
+setTimeout(() => checarAtualizacoes(false), 2500);   // checagem silenciosa: só avisa, nunca atualiza sozinho
 if (S.ultimoDia && S.ultimoDia !== hoje() && S.ultimoDia !== ontem() && S.streak > 1)
   setTimeout(() => toast('Sua sequência zerou, mas tudo bem: hoje é o dia 1 de uma nova. 💜'), 600);
 })();

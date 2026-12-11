@@ -163,6 +163,10 @@ textarea.codigo{width:100%;min-height:90px;background:var(--painel2);color:var(-
 .tutnav .btn{min-width:96px}
 .tutnav .pular{color:var(--sub);padding:10px 6px;min-height:44px}
 
+.menubtn{position:relative}
+.menubtn.tem-novidade::after{content:"";position:absolute;top:4px;right:4px;width:10px;height:10px;border-radius:50%;background:var(--am);box-shadow:0 0 0 2px #0d0f16}
+.aviso-versao{display:block;width:100%;text-align:left;background:#2b2410;border:1px solid #fbbf2466;color:#ffe9a8;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:.9rem;min-height:44px}
+
 /* ---------- toque e celular ---------- */
 button,label.btn,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .btn{min-height:44px}
