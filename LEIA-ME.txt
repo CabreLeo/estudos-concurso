@@ -18,6 +18,15 @@ ENDEREÇO DO APP (já publicado): https://cabreleo.github.io/estudos-concurso/
   (A Parte 1 abaixo, de publicar, já foi feita: é só seguir a Parte 2 para instalar no celular.)
   Para publicar mudanças, veja "ATUALIZAR O APP" mais abaixo.
 
+LEMBRETE DA META ÀS 18H (desde a versão 1.3)
+  - No fim do tutorial (ou no convite da tela inicial) toque em "🔔 Ativar lembrete das 18h" e aceite as notificações.
+  - Todo dia às 18h (horário de Brasília; pode atrasar alguns minutos): se a meta do dia ainda não foi feita,
+    chega um lembrete com quanto falta; se já foi, um parabéns com a sequência de dias.
+  - Menu ☰ > "Lembrete das 18h" liga/desliga; "Enviar notificação de teste" confere se está chegando.
+  - Funciona com o app fechado (Chrome no Android; no iPhone, só com o app instalado na Tela de Início).
+  - Privacidade: o servidor guarda só o endereço de push do aparelho e a data; o progresso não sai do celular.
+  - Detalhes técnicos do servidor (Cloudflare Workers, grátis): servidor\LEIA-ME.txt
+
 
 =====================================================================
 INSTALAR NO CELULAR (de graça, sem loja)

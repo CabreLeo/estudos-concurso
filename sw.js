@@ -32,6 +32,55 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 
+/* ---------- lembrete das 18h ----------
+   O servidor manda um push SEM conteúdo. Aqui o celular lê o progresso (espelhado pelo app no IndexedDB)
+   e decide: meta feita -> parabéns com a sequência; meta não feita -> lembrete com quanto falta. */
+function lerResumo() {
+  return new Promise(ok => {
+    try {
+      const req = indexedDB.open('rumoaobanco', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => {
+        try {
+          const db = req.result, g = db.transaction('kv').objectStore('kv').get('resumo');
+          g.onsuccess = () => { ok(g.result || null); db.close(); };
+          g.onerror = () => { ok(null); db.close(); };
+        } catch (e) { ok(null); }
+      };
+      req.onerror = () => ok(null);
+    } catch (e) { ok(null); }
+  });
+}
+function chaveDia(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+async function textoDoLembrete() {
+  const r = await lerResumo();
+  const hoje = chaveDia(new Date()), ontem = chaveDia(new Date(Date.now() - 86400000));
+  const meta = (r && r.meta) || 100, xp = (r && r.dias && r.dias[hoje]) || 0;
+  const seq = r && (r.ultimoDia === hoje || r.ultimoDia === ontem) ? (r.streak || 0) : 0;
+  if (xp >= meta) return {
+    titulo: 'Meta de hoje feita ✅',
+    corpo: seq > 1 ? 'Sequência de ' + seq + ' dias. Amanhã tem mais! 🔥' : 'Mandou bem! Amanhã tem mais. 🔥' };
+  const falta = meta - xp;
+  return {
+    titulo: xp > 0 ? 'Falta pouco para a meta! 🎯' : 'Bora bater a meta de hoje? 🎯',
+    corpo: 'Faltam ' + falta + ' XP.' + (seq > 0 ? ' Não deixe a sequência de ' + seq + ' dias acabar!' : ' Só 3 questões já ajudam. 🐢') };
+}
+self.addEventListener('push', e => {
+  e.waitUntil(textoDoLembrete().then(t => self.registration.showNotification(t.titulo, {
+    body: t.corpo, icon: 'icones/icone-192.png', badge: 'icones/favicon.png',
+    tag: 'lembrete-meta', renotify: true, data: { url: './index.html' }
+  })));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(lista => {
+    for (const c of lista) if ('focus' in c) return c.focus();
+    return self.clients.openWindow('./index.html');
+  }));
+});
+
 /* responde do cache da versão instalada; o que não estiver lá vem da rede */
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);

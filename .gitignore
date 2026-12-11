@@ -1,5 +1,9 @@
 # backups de progresso e arquivos locais não vão para o GitHub
 backup-estudos-*.json
 *.bak
+servidor/.wrangler/
+node_modules/
+.dev.vars
 Thumbs.db
 desktop.ini
+.wrangler/

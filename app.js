@@ -25,7 +25,25 @@ function padrao() {
 let S;
 try { S = Object.assign(padrao(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = padrao(); }
 S.cfg = Object.assign(padrao().cfg, S.cfg || {});
-const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} espelhar(); };
+
+/* Espelho do progresso no IndexedDB: o service worker não lê o localStorage, mas lê o IndexedDB.
+   É assim que, no push das 18h, o celular sabe se a meta do dia já foi feita. Fica só no aparelho. */
+let espelhoTimer = null;
+function espelhar() {
+  clearTimeout(espelhoTimer);
+  espelhoTimer = setTimeout(() => {
+    if (!window.indexedDB) return;
+    const dias = {};
+    Object.keys(S.dias || {}).sort().slice(-3).forEach(d => { dias[d] = S.dias[d]; });
+    const resumo = { dias, meta: S.cfg.meta, streak: S.streak, ultimoDia: S.ultimoDia, atualizado: Date.now() };
+    try {
+      const req = indexedDB.open('rumoaobanco', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => { try { const db = req.result; db.transaction('kv', 'readwrite').objectStore('kv').put(resumo, 'resumo'); db.close(); } catch (e) {} };
+    } catch (e) {}
+  }, 300);
+}
 
 function chaveDia(d) {
   d = d || new Date();
@@ -263,6 +281,7 @@ function telaInicio() {
   </div>`);
   document.getElementById('bInstalar').onclick = instalar;
   if (typeof novaVersao !== 'undefined' && novaVersao) marcarNovidade();
+  if (typeof avisoLembrete === 'function' && localStorage.getItem('rumoaobanco_tutorial_visto')) avisoLembrete();
   document.getElementById('b10').onclick = () => iniciarQuiz(selecionar(10), '10 questões rápidas');
   document.getElementById('b3').onclick = () => iniciarQuiz(selecionar(3), 'Só 3 questões', { semDesculpa: true });
   if (rev) document.getElementById('bRev').onclick = () => iniciarQuiz(pendentesRevisao().slice(0, 10), 'Revisão dos erros', { revisao: true });
@@ -640,6 +659,8 @@ function abrirMenu() {
       <button class="btn sec" id="mEst">📊 Estatísticas</button>
       <button class="btn sec" id="mConq">🏅 Conquistas</button>
       <button class="btn sec" id="mSom">${S.cfg.som ? '🔊 Som: ligado' : '🔇 Som: desligado'}</button>
+      <button class="btn ${lembreteLigado() ? 'sec' : 'verde'}" id="mLemb">${lembreteLigado() ? '🔔 Lembrete das 18h: ligado (tocar para desligar)' : '🔕 Lembrete das 18h: desligado (tocar para ligar)'}</button>
+      ${lembreteLigado() ? '<button class="btn sec" id="mLembTeste">📨 Enviar notificação de teste</button>' : ''}
       ${pedidoInstalar ? '<button class="btn verde" id="mInst">📲 Instalar app</button>' : ''}
       <button class="btn ${novaVersao ? 'verde' : 'sec'}" id="mAtu">${novaVersao ? '🔄 Atualizar para a versão ' + novaVersao.numero : '🔄 Checar atualizações'}</button>
     </div>
@@ -657,6 +678,12 @@ function abrirMenu() {
   document.getElementById('mEst').onclick = () => { fecharOverlay(); telaEstatisticas(); };
   document.getElementById('mConq').onclick = () => { fecharOverlay(); telaConquistas(); };
   document.getElementById('mSom').onclick = () => { S.cfg.som = !S.cfg.som; salvar(); abrirMenu(); };
+  document.getElementById('mLemb').onclick = async () => {
+    const b = document.getElementById('mLemb'); b.disabled = true; b.textContent = '⏳ Um instante…';
+    if (lembreteLigado()) await desativarLembrete(); else await ativarLembrete();
+    if (!ov.hidden && ov.dataset.tipo === 'menu') abrirMenu();
+  };
+  const mt = document.getElementById('mLembTeste'); if (mt) mt.onclick = testarLembrete;
   const mi = document.getElementById('mInst'); if (mi) mi.onclick = () => { fecharOverlay(); instalar(); };
 }
 
@@ -678,6 +705,7 @@ const TUTORIAL = [
   ['📲', 'Instale no celular', `<ul><li>No Android, abra o endereço do app no <b>Chrome</b> > menu <b>⋮</b> > <b>Instalar app</b>.</li>
     <li>O ícone vai para a tela do celular e o app funciona <b>sem internet</b>.</li>
     <li>iPhone: Safari > Compartilhar > Adicionar à Tela de Início.</li></ul>
+    <div id="tutLembrete"></div>
     <p>Este tutorial fica no menu <b>☰ > Ver tutorial</b>. Bons estudos! 💜</p>`]
 ];
 function abrirTutorial() {
@@ -695,6 +723,15 @@ function abrirTutorial() {
         <button class="btn ${ultimo ? 'verde' : ''}" id="tProx">${ultimo ? 'Começar! 🚀' : 'Próximo →'}</button></div></div>
       <div class="peq" style="margin-top:8px">${i + 1} de ${TUTORIAL.length} · deslize para os lados</div></div>`,
       e => { if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); ir(1); } else if (e.key === 'ArrowLeft') ir(-1); else if (e.key === 'Escape') fim(); });
+    const tl = document.getElementById('tutLembrete');      // último cartão: convite para o lembrete das 18h
+    if (tl && pushSuportado()) {
+      tl.innerHTML = lembreteLigado()
+        ? '<p class="ok">🔔 Lembrete das 18h ativado.</p>'
+        : '<button class="btn verde" id="tAtivarLemb" style="width:100%;margin:6px 0 10px">🔔 Ativar lembrete das 18h</button>' +
+          '<p class="peq" style="margin-top:0">Todo dia às 18h: se a meta ainda não estiver feita, um lembrete; se já estiver, um parabéns. Desliga quando quiser no menu ☰.</p>';
+      const bt = document.getElementById('tAtivarLemb');
+      if (bt) bt.onclick = async () => { bt.disabled = true; bt.textContent = '⏳ Ativando…'; await ativarLembrete(); if (document.getElementById('tutLembrete')) render(); };
+    }
     document.getElementById('tPular').onclick = fim;
     document.getElementById('tAnt').onclick = () => ir(-1);
     document.getElementById('tProx').onclick = () => ir(1);
@@ -785,6 +822,91 @@ async function atualizarAgora(pub) {
     recarregar();
   }, 15000);
 }
+/* ---------- lembrete diário das 18h (push) ---------- */
+const LEMBRETE_API = 'https://estudos-lembrete.rumoaobanco.workers.dev';
+const VAPID_PUBLICA = 'BBzDxtZFudNONhvC_Um2eimgGo6R8y3bzhPxUMH4D3K6XNfsfXNIbTSHGXKPphIvFZ177p8alhcAOiszhQ_PH4g';
+const KEY_LEMBRETE = 'rumoaobanco_lembrete';          // {ativo, perguntado, endpoint, enviado}
+const lembreteEstado = () => { try { return JSON.parse(localStorage.getItem(KEY_LEMBRETE) || '{}'); } catch (e) { return {}; } };
+const lembreteGuardar = o => { try { localStorage.setItem(KEY_LEMBRETE, JSON.stringify(Object.assign(lembreteEstado(), o))); } catch (e) {} };
+const pushSuportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window &&
+  (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+const lembreteLigado = () => lembreteEstado().ativo && pushSuportado() && Notification.permission === 'granted';
+function b64ParaBytes(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - b64.length % 4) % 4));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+async function inscreverAparelho() {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options && sub.options.applicationServerKey) {     // se a chave do servidor mudou, refaz a inscrição
+    const atual = new Uint8Array(sub.options.applicationServerKey), nova = b64ParaBytes(VAPID_PUBLICA);
+    if (atual.length !== nova.length || atual.some((b, i) => b !== nova[i])) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ParaBytes(VAPID_PUBLICA) });
+  const r = await fetch(LEMBRETE_API + '/inscrever', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+  if (!r.ok) throw new Error('servidor ' + r.status);
+  lembreteGuardar({ ativo: true, perguntado: true, endpoint: sub.endpoint, enviado: hoje() });
+}
+async function ativarLembrete() {
+  if (!pushSuportado()) { toast('Este navegador não aceita as notificações do app. No Android, use o Chrome; no iPhone, instale o app na Tela de Início antes.'); return false; }
+  lembreteGuardar({ perguntado: true });
+  const perm = await Notification.requestPermission();          // precisa vir de um toque do usuário
+  if (perm !== 'granted') {
+    toast(perm === 'denied' ? '🔕 As notificações estão bloqueadas para o app. Para liberar: no Chrome, ⋮ > Configurações > Configurações do site > Notificações.' : 'Lembrete não ativado. Dá para ligar depois no menu ☰.');
+    return false;
+  }
+  try {
+    await inscreverAparelho();
+    toast('🔔 <b>Lembrete das 18h ativado!</b><br>Se a meta do dia ainda não estiver feita, eu te lembro. Se já estiver, vem um parabéns. 😉', true);
+    return true;
+  } catch (e) {
+    toast('📡 Não consegui ativar agora (sem internet?). Tente de novo pelo menu ☰.');
+    return false;
+  }
+}
+async function desativarLembrete() {
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      fetch(LEMBRETE_API + '/cancelar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+      await sub.unsubscribe();
+    }
+  } catch (e) {}
+  lembreteGuardar({ ativo: false, perguntado: true, endpoint: null });
+  toast('🔕 Lembrete das 18h desligado. Dá para religar no menu ☰.');
+}
+async function testarLembrete() {
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (!sub) { toast('Ative o lembrete antes de testar.'); return; }
+    const r = await fetch(LEMBRETE_API + '/teste', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 429) toast('⏳ Espere 1 minuto entre um teste e outro.');
+    else if (r.status === 404) { await inscreverAparelho(); toast('Reinscrevi este aparelho. Tente o teste de novo em 1 minuto.'); }
+    else if (d.ok) toast('📨 Notificação de teste enviada! Deve chegar em alguns segundos (com o texto de hoje).');
+    else toast('Não consegui enviar o teste agora (código ' + (d.status || r.status) + ').');
+  } catch (e) { toast('📡 Sem conexão com o servidor do lembrete agora.'); }
+}
+async function manterLembrete() {                 // ao abrir: renova a inscrição se ela mudou ou se faz 7+ dias
+  const st = lembreteEstado();
+  if (!st.ativo || !pushSuportado() || Notification.permission !== 'granted' || !navigator.onLine) return;
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    const antigo = !st.enviado || (Date.now() - new Date(st.enviado + 'T12:00:00').getTime()) > 7 * DIA;
+    if (!sub || sub.endpoint !== st.endpoint || antigo) await inscreverAparelho();
+  } catch (e) {}
+}
+function avisoLembrete() {                        // para quem já tinha visto o tutorial: convite discreto na tela inicial
+  const st = lembreteEstado(), ini = app.querySelector('.boasvindas');
+  if (!ini || st.perguntado || st.ativo || !pushSuportado() || document.getElementById('avisoLembrete')) return;
+  const d = document.createElement('div');
+  d.id = 'avisoLembrete'; d.className = 'aviso-lembrete';
+  d.innerHTML = '<span>🔔 <b>Novo:</b> lembrete da meta todo dia às 18h</span><span class="linha"><button class="btn verde" id="alAtivar">Ativar</button><button class="btn sec" id="alNao">Agora não</button></span>';
+  ini.parentNode.insertBefore(d, ini.nextSibling);
+  document.getElementById('alAtivar').onclick = async () => { d.remove(); await ativarLembrete(); };
+  document.getElementById('alNao').onclick = () => { lembreteGuardar({ perguntado: true }); d.remove(); toast('Tudo bem! Fica no menu ☰ se quiser depois.'); };
+}
+
 function avisarSeAtualizou() {                 // roda ao abrir: mostra o resultado de uma atualização recém-feita
   let de = null; try { de = sessionStorage.getItem('rumoaobanco_atualizando_de'); sessionStorage.removeItem('rumoaobanco_atualizando_de'); } catch (e) {}
   if (!de) return;
@@ -812,7 +934,9 @@ topo(); pomoTxt(); telaInicio();
 let tutVisto = false; try { tutVisto = !!localStorage.getItem(TUT_KEY); } catch (e) {}
 if (!tutVisto) abrirTutorial();                  // primeira abertura: mostra o tutorial uma vez
 avisarSeAtualizou();
+espelhar();                                          // garante o espelho do progresso para o lembrete
 setTimeout(() => checarAtualizacoes(false), 2500);   // checagem silenciosa: só avisa, nunca atualiza sozinho
+setTimeout(manterLembrete, 4000);                    // renova a inscrição do lembrete, se ligado
 if (S.ultimoDia && S.ultimoDia !== hoje() && S.ultimoDia !== ontem() && S.streak > 1)
   setTimeout(() => toast('Sua sequência zerou, mas tudo bem: hoje é o dia 1 de uma nova. 💜'), 600);
 })();

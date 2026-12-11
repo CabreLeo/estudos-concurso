@@ -1,0 +1,18 @@
+# Servidor do lembrete diário (Cloudflare Workers, plano grátis). Deploy: ver servidor\LEIA-ME.txt
+name = "estudos-lembrete"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+# chave PÚBLICA VAPID (pode ser pública; a privada fica só no secret VAPID_PRIVATE_JWK)
+VAPID_PUBLIC = "BBzDxtZFudNONhvC_Um2eimgGo6R8y3bzhPxUMH4D3K6XNfsfXNIbTSHGXKPphIvFZ177p8alhcAOiszhQ_PH4g"
+VAPID_SUB = "https://cabreleo.github.io/estudos-concurso/"
+
+[[kv_namespaces]]
+binding = "INSCRICOES"
+id = "2a804a042d614ff9a5b789ee256b18ae"
+
+[triggers]
+# 18h00–18h09 de Brasília (21:00–21:09 UTC); cada minuto envia uma fatia das inscrições
+crons = ["0-9 21 * * *"]

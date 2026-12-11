@@ -1,0 +1,32 @@
+SERVIDOR DO LEMBRETE DIÁRIO (Cloudflare Workers – plano grátis)
+================================================================
+
+O QUE FAZ
+  - Endereço: https://estudos-lembrete.rumoaobanco.workers.dev
+  - Guarda, para cada aparelho que ativou o lembrete, SÓ o endereço de push (endpoint) e a data de inscrição
+    (no KV "INSCRICOES"). Nada de nome, e-mail ou progresso: o progresso nunca sai do celular.
+  - Todo dia às 18h de Brasília (21:00–21:09 UTC) manda um push sem conteúdo para cada aparelho.
+    O próprio celular (sw.js) confere a meta do dia e mostra:
+      meta não feita -> "Bora bater a meta de hoje? 🎯 / Faltam X XP"
+      meta feita     -> "Meta de hoje feita ✅ / Sequência de N dias"
+  - Rotas: POST /inscrever, POST /cancelar, POST /teste (notificação de teste, 1 por minuto por aparelho).
+    Só aceita pedidos do site do app e endereços de serviços de push conhecidos (Google, Mozilla, Apple, Microsoft).
+  - Inscrições expiradas (o serviço de push responde 404/410) são apagadas sozinhas.
+
+LIMITES DO PLANO GRÁTIS
+  - Cada minuto do cron envia até 45 pushes (limite de 50 requisições por execução); 10 minutos = até 450 aparelhos.
+    Passando disso, aumente FATIAS no worker.js e o intervalo do cron no wrangler.toml (ex.: "0-19 21 * * *").
+  - KV grátis: 1.000 gravações e 100.000 leituras por dia (cada inscrição grava 1 vez).
+
+CHAVES
+  - Chave PÚBLICA VAPID: em wrangler.toml (VAPID_PUBLIC) e em app.js (VAPID_PUBLICA). Precisam ser iguais.
+  - Chave PRIVADA: SÓ no secret do Worker (VAPID_PRIVATE_JWK). Não existe cópia em arquivo.
+    Se um dia precisar trocar o par: gere um novo, envie com `wrangler secret bulk arquivo.json`
+    (nunca `secret put` por pipe), troque a pública nos dois lugares e publique uma versão nova do app:
+    os aparelhos refazem a inscrição sozinhos ao abrir o app.
+
+PUBLICAR MUDANÇAS NO SERVIDOR (PowerShell)
+  $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+  cd "F:\Estudos Concurso\servidor"
+  npx.cmd wrangler deploy
+  (ver o que acontece ao vivo: npx.cmd wrangler tail)
