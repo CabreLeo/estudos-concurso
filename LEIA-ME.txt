@@ -13,6 +13,12 @@ COMO USAR (receita anti-procrastinação)
   4. Todo dia: "Revisar erros". As questões que você errou voltam no dia seguinte, depois em 3, 7, 15 e 30 dias.
   No PC: A–E ou 1–5 respondem; Enter vai para a próxima; ← → navegam na aula.
 
+ENDEREÇO DO APP (já publicado): https://cabreleo.github.io/estudos-concurso/
+  Repositório: https://github.com/CabreLeo/estudos-concurso
+  (As partes 1 e 2 abaixo já foram feitas; a partir da Parte 2 é só instalar no celular.)
+  Atualizar pelo PC com Git: na pasta F:\Estudos Concurso, aumente a VERSAO do sw.js e rode
+    git add -A ; git commit -m "atualiza conteúdo" ; git push
+
 
 =====================================================================
 INSTALAR NO CELULAR (de graça, sem loja)
