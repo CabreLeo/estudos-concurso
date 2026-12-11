@@ -46,7 +46,7 @@ aula('portugues', 'crase', 9, [
    <li>🚩 <b>"daqui à dois dias"</b>: futuro e numeral – sem crase.</li>
    <li>🚩 <b>"ensino à distância"</b>: distância não determinada – a gramática tradicional (e a banca) preferem <b>sem</b> crase; "à distância de 100 metros" leva.</li>
    <li>🚩 Lacuna com <b>há/a/à</b>: tempo passado = há; futuro/distância = a.</li></ul>`,
-  { check: 'Em qual frase a crase é OBRIGATÓRIA?', ops: ['Entreguei a minha senha à gerente nova.', 'Mandei o arquivo a Carla.', 'Fui até a sala do cofre.'], c: 0, exp: 'Em "à gerente nova" há preposição (entregar a) + artigo (a gerente), sem possessivo antes – obrigatória. Nos outros casos (nome de pessoa, depois de "até") é facultativa.' },
+  { check: 'As três frases estão corretas. Em qual delas a crase é OBRIGATÓRIA?', ops: ['Entreguei a senha à gerente nova.', 'Mandei o arquivo à Carla.', 'Fui até à sala do cofre.'], c: 0, exp: 'Em "à gerente nova" há preposição (entregar a) + artigo (a gerente) – obrigatória. Antes de nome de pessoa (à Carla) e depois de "até" (até à sala) o acento é facultativo: com ou sem, está certo.' },
   `<h3>✅ Resumo para revisar</h3><p>1️⃣ Crase = preposição <b>a</b> + artigo <b>a</b> (ou aquele/aquela/aquilo).<br>2️⃣ Testes: troca por masculino (ao?), vou a/volto da, aquele → àquele.<br>3️⃣ Nunca: masculino, verbo, pronomes (ela, você, todos, alguém, tratamento), artigo indefinido, "a" + plural, palavras repetidas.<br>4️⃣ Sempre: horas, locuções femininas, "à moda de".<br>5️⃣ Facultativa: possessivo feminino, nome de mulher, depois de "até".<br>6️⃣ Tempo passado = <b>há</b>.</p><p>Agora as 10 questões. Leia o comentário de cada alternativa depois de responder! 🚀</p>`
 ]);
 

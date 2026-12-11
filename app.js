@@ -332,8 +332,8 @@ function telaAula(mid, tid) {
     const c = t.aula[i], ultimo = i === t.aula.length - 1;
     let corpo;
     if (typeof c === 'string') corpo = c;
-    else corpo = `<h3>⚡ Checagem rápida</h3><p>${c.check}</p>` + c.ops.map((o, k) =>
-      `<button class="alt" data-k="${k}"><span class="l">${LETRAS[k]}</span><span class="c">${o}</span></button>`).join('') +
+    else corpo = `<h3>⚡ Checagem rápida</h3><p>${c.check}</p>` + embaralhar(c.ops.map((o, k) => k)).map((k, pos) =>
+      `<button class="alt" data-k="${k}"><span class="l">${LETRAS[pos]}</span><span class="c">${c.ops[k]}</span></button>`).join('') +
       '<div id="chkFb"></div>';
     tela(`<div class="aula">
       <div class="linha" style="justify-content:space-between"><button class="btn sec" id="sair">✕ Sair</button>
@@ -350,7 +350,7 @@ function telaAula(mid, tid) {
     document.getElementById('prox').onclick = avancar;
     if (typeof c !== 'string') app.querySelectorAll('.alt').forEach(b => b.onclick = () => {
       const k = +b.dataset.k;
-      app.querySelectorAll('.alt').forEach((x, j) => { x.disabled = true; if (j === c.c) x.classList.add('certa'); });
+      app.querySelectorAll('.alt').forEach(x => { x.disabled = true; if (+x.dataset.k === c.c) x.classList.add('certa'); });
       if (k !== c.c) { b.classList.add('errada'); som.erro(); } else som.acerto();
       document.getElementById('chkFb').innerHTML = `<div class="feedback ${k === c.c ? 'bom' : 'ruim'}">${k === c.c ? '✅ Isso!' : '❌ Não foi dessa vez.'} ${c.exp || ''}</div>`;
     });

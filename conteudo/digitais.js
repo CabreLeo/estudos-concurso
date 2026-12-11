@@ -23,13 +23,13 @@ materia({
         a: ['empatia (imersão)', 'prototipação', 'teste', 'ideação', 'implementação'], c: 0,
         e: ['Correta.', 'Vem depois.', 'É uma das últimas.', 'Vem depois da definição do problema.', 'Não é etapa clássica.'] },
       { q: 'O mindset de crescimento, segundo Carol Dweck, é a crença de que:',
-        a: ['as habilidades podem ser desenvolvidas com esforço, prática e aprendizado', 'o talento é fixo e não pode mudar', 'errar deve ser evitado a qualquer custo', 'só pessoas inteligentes aprendem', 'feedback deve ser ignorado'], c: 0,
+        a: ['as habilidades podem ser desenvolvidas com esforço, prática e aprendizado', 'o talento é inato e fixo, então cada um deve focar no que já faz bem', 'errar deve ser evitado a qualquer custo, pois revela falta de capacidade', 'só pessoas naturalmente inteligentes conseguem aprender coisas complexas', 'o feedback deve ser evitado, pois atrapalha a confiança de quem é avaliado'], c: 0,
         e: ['Correta.', 'Isso é o mindset fixo.', 'No mindset de crescimento o erro é aprendizado.', 'Não.', 'Feedback é visto como oportunidade.'] },
       { q: 'Na metodologia OKR, os Key Results devem ser:',
         a: ['mensuráveis', 'vagos e inspiradores', 'iguais ao objetivo', 'secretos', 'definidos só ao fim do ano'], c: 0,
         e: ['Correta: medem o avanço rumo ao objetivo.', 'Isso caracteriza o Objetivo, não os KRs.', 'Não.', 'OKRs costumam ser transparentes.', 'São definidos no início do ciclo.'] },
       { q: 'Na Sprint Retrospective, o time Scrum:',
-        a: ['analisa como foi a sprint e planeja melhorias no próprio modo de trabalhar', 'apresenta o incremento aos stakeholders', 'define o objetivo da próxima sprint', 'faz a reunião diária', 'escreve o contrato com o cliente'], c: 0,
+        a: ['analisa como foi a sprint e planeja melhorias no próprio modo de trabalhar', 'apresenta o incremento aos stakeholders e coleta feedback sobre o produto', 'define o objetivo e seleciona os itens do backlog para a próxima sprint', 'faz a reunião diária de 15 minutos para acompanhar o progresso do time', 'negocia com o cliente o contrato e o escopo fechado do projeto'], c: 0,
         e: ['Correta.', 'Isso é a Sprint Review.', 'Isso é a Sprint Planning.', 'Isso é a Daily.', 'Não.'] }
     ]
   }

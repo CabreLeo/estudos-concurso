@@ -39,7 +39,7 @@ aula('vendas', 'tecnicas', 10, [
    <li>🚩 Cross × up-selling; cross-selling × venda casada.</li><li>🚩 "Manter-se firme na posição" como recomendação de Harvard → errado.</li>
    <li>🚩 BATNA = "preço máximo" → errado (isso é preço de reserva).</li>
    <li>🚩 Alternativas com pressão, urgência falsa ou omissão de custos → sempre erradas.</li></ul>`,
-  { check: 'O cliente diz: "Esse seguro está caro". A melhor resposta inicial é:', ops: ['Dar 20% de desconto na hora.', 'Perguntar o que ele considera caro e mostrar o que está coberto.', 'Dizer que é o preço e encerrar.'], c: 1, exp: 'Objeção se trata entendendo a causa e mostrando o valor (benefício × custo). Desconto imediato não resolve a dúvida real.' },
+  { check: 'O cliente diz: "Esse seguro está caro". A melhor resposta inicial é:', ops: ['Dar 20% de desconto na hora para não perder a venda.', 'Perguntar o que ele acha caro e mostrar o que está coberto.', 'Explicar que esse é o preço e encerrar a conversa.'], c: 1, exp: 'Objeção se trata entendendo a causa e mostrando o valor (benefício × custo). Desconto imediato não resolve a dúvida real.' },
   `<h3>✅ Resumo para revisar</h3><p>1️⃣ Etapas: prospecção → pré-abordagem → abordagem → sondagem → apresentação → objeções → fechamento → pós-venda.<br>2️⃣ AIDA (Atenção, Interesse, Desejo, Ação) · SPIN (Situação, Problema, Implicação, Necessidade).<br>3️⃣ Cross = complementar · Up = superior · venda casada = proibida.<br>4️⃣ Harvard: pessoas × problema, interesses × posições, ganho mútuo, critérios objetivos.<br>5️⃣ BATNA = melhor alternativa; ZOPA = zona de acordo; âncora = primeira oferta.<br>6️⃣ Relacionamento e CRM: reter e personalizar; valor percebido = benefícios − custos.</p>`
 ]);
 
@@ -75,6 +75,6 @@ aula('vendas', 'atendimento', 10, [
    <li>🚩 "CDC não se aplica a bancos" → falso (Súmula 297).</li><li>🚩 Arrependimento em 15 ou 30 dias → falso (7 dias, fora do estabelecimento).</li>
    <li>🚩 Prioridade só a partir de 65 anos → falso (60; especial 80+).</li><li>🚩 "Procure a ouvidoria antes do SAC" → falso.</li>
    <li>🚩 Ouvidoria responde em 30 dias → falso (10 dias úteis).</li><li>🚩 Ouvidoria pode cobrar → falso, é gratuita.</li></ul>`,
-  { check: 'Um cliente contratou um seguro pelo app e quer desistir 5 dias depois. Pelo CDC:', ops: ['não pode, já assinou', 'pode, está nos 7 dias de arrependimento', 'só pagando multa'], c: 1, exp: 'Contratação fora do estabelecimento → 7 dias para desistir, com devolução dos valores.' },
+  { check: 'Um cliente contratou um seguro pelo app e quer desistir 5 dias depois. Pelo CDC:', ops: ['não pode, pois já assinou o contrato', 'pode, está nos 7 dias de arrependimento', 'só pode desistir pagando multa de 10%'], c: 1, exp: 'Contratação fora do estabelecimento → 7 dias para desistir, com devolução dos valores.' },
   `<h3>✅ Resumo para revisar</h3><p>1️⃣ CDC vale para bancos (Súmula 297); informação clara; responsabilidade objetiva.<br>2️⃣ Venda casada proibida; arrependimento: 7 dias (fora da agência); vício: 30/90 dias.<br>3️⃣ Prioridade (Lei 10.048): PcD, 60+, gestantes, lactantes, crianças de colo, obesos; TEA incluído; 80+ = especial.<br>4️⃣ Ouvidoria: última instância interna, gratuita, 10 dias úteis.<br>5️⃣ Produtos adequados ao perfil (suitability), CET informado.</p>`
 ]);

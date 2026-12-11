@@ -65,7 +65,7 @@ materia({
         a: ['2%', '12%', '1,2%', '6%', '3,6%'], c: 0,
         e: ['Correta: 360 = 3000 × i × 6 → i = 360 ÷ 18.000 = 0,02.', '12% é a taxa do período inteiro (6 meses).', 'Não confere.', 'Não confere.', 'Não confere.'] },
       { q: 'No regime de juros simples, é correto afirmar que:',
-        a: ['os juros de cada período são calculados sempre sobre o capital inicial.', 'os juros são incorporados ao capital a cada período.', 'o montante cresce em progressão geométrica.', 'é o regime usado na caderneta de poupança.', 'para qualquer prazo, rende mais que os juros compostos.'], c: 0,
+        a: ['os juros de cada período são calculados sempre sobre o capital inicial.', 'os juros de cada período são incorporados ao capital e passam a render juros.', 'o montante cresce em progressão geométrica, como uma curva exponencial.', 'é o regime usado no cálculo do rendimento mensal da caderneta de poupança.', 'para qualquer prazo, gera montante maior que o regime de juros compostos.'], c: 0,
         e: ['Correta: por isso o juro é igual em todos os períodos.', 'Isso descreve os juros compostos ("juros sobre juros").', 'Cresce em progressão ARITMÉTICA (linear).', 'A poupança usa juros compostos.', 'Só rende mais em prazos MENORES que 1 período.'] }
     ]
   },
