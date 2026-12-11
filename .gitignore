@@ -1,0 +1,5 @@
+# backups de progresso e arquivos locais não vão para o GitHub
+backup-estudos-*.json
+*.bak
+Thumbs.db
+desktop.ini

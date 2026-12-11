@@ -1,0 +1,19 @@
+{
+  "name": "Rumo ao Banco – estudos para Técnico Bancário",
+  "short_name": "Rumo ao Banco",
+  "description": "Micro-aulas e questões no estilo Cesgranrio para BB e Caixa, com XP, revisão espaçada e pomodoro.",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#12141c",
+  "theme_color": "#0d0f16",
+  "categories": ["education"],
+  "icons": [
+    { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icones/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

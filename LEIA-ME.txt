@@ -1,0 +1,88 @@
+RUMO AO BANCO – estudos para Técnico Bancário (BB + Caixa)
+=========================================================
+
+NO PC
+  Dê dois cliques em "index.html". Ele abre no navegador (Edge ou Chrome) e funciona sem internet.
+
+COMO USAR (receita anti-procrastinação)
+  Na primeira abertura aparece um tutorial em cartões; ele fica depois no menu ☰ > Ver tutorial.
+  No menu ☰ também ficam o tamanho da letra, o som, os ajustes, o backup, as estatísticas e as conquistas.
+  1. Toque no 🍅 (no alto) para começar um bloco de foco de 15 minutos.
+  2. Faça a "Próxima aula" (8 a 10 min, em cartões curtos) e as questões que vêm depois dela.
+  3. Sem vontade nenhuma? Use "Só 3 questões". Começar é o mais difícil.
+  4. Todo dia: "Revisar erros". As questões que você errou voltam no dia seguinte, depois em 3, 7, 15 e 30 dias.
+  No PC: A–E ou 1–5 respondem; Enter vai para a próxima; ← → navegam na aula.
+
+
+=====================================================================
+INSTALAR NO CELULAR (de graça, sem loja)
+=====================================================================
+O app vira um "app da web" (PWA): fica hospedado de graça no GitHub Pages, você instala pelo Chrome
+e depois ele funciona SEM internet. Isso é feito uma vez só.
+
+PARTE 1 – Publicar no GitHub Pages (pelo PC, só arrastando arquivos)
+  1. Entre em https://github.com e crie uma conta gratuita (botão "Sign up").
+  2. No canto de cima, clique em "+" > "New repository".
+       - Repository name: rumo-ao-banco   (pode ser outro nome, sem espaços)
+       - Deixe marcado "Public" (o GitHub Pages gratuito exige repositório público).
+       - Clique em "Create repository".
+  3. Na página que abrir, clique no link "uploading an existing file"
+     (ou, se já houver arquivos, em "Add file" > "Upload files").
+  4. Abra a pasta F:\Estudos Concurso no Explorador de Arquivos, aperte Ctrl+A para selecionar TUDO
+     (arquivos e as pastas "conteudo" e "icones") e ARRASTE para a área do site que diz "Drag files here".
+     Use o Chrome ou o Edge, que mantêm as pastas.
+  5. Espere a lista terminar de carregar e clique no botão verde "Commit changes".
+  6. Confira na página do repositório se aparecem: index.html, app.js, estilo.css, sw.js,
+     manifest.webmanifest e as pastas conteudo (com a subpasta aulas) e icones.
+  7. Vá em "Settings" (aba no alto do repositório) > "Pages" (menu da esquerda).
+       - Em "Source", escolha "Deploy from a branch".
+       - Em "Branch", escolha "main" e a pasta "/ (root)". Clique em "Save".
+  8. Espere de 1 a 3 minutos e recarregue a página "Pages". Vai aparecer o endereço do seu app, assim:
+       https://SEU-USUARIO.github.io/rumo-ao-banco/
+     Abra no PC para testar. Guarde esse endereço.
+  Observação: como o repositório é público, qualquer pessoa com o link vê as aulas e questões.
+  O seu PROGRESSO não vai para o GitHub: ele fica só no seu aparelho.
+
+PARTE 2 – Instalar no Android (Motorola, Chrome)
+  1. No celular, abra o Chrome e digite o endereço https://SEU-USUARIO.github.io/rumo-ao-banco/
+  2. Espere carregar a tela inicial do app.
+  3. Toque no menu ⋮ (três pontinhos, no alto à direita) > "Instalar app".
+     (Em algumas versões aparece "Adicionar à tela inicial" > "Instalar".)
+     Também pode aparecer o botão verde "📲 Instalar app" no fim da tela inicial do próprio app.
+  4. Pronto: o ícone "Rumo ao Banco" aparece na tela do celular e abre em tela cheia, como um app.
+     Depois da primeira abertura com internet, funciona offline (no ônibus, no metrô...).
+
+  iPhone (nota rápida): abra o endereço no Safari > botão Compartilhar > "Adicionar à Tela de Início".
+
+PARTE 3 – Levar o progresso do PC para o celular
+  O progresso fica salvo em cada aparelho separadamente. Para levar de um para o outro:
+  1. No PC: menu ☰ > Backup do progresso > "Copiar código do progresso" (ou "Salvar backup (arquivo)").
+  2. Mande para você mesmo (WhatsApp, e-mail...).
+  3. No celular, no app instalado: menu ☰ > Backup do progresso > cole o código na caixa e toque em
+     "Restaurar do código" (ou "Restaurar de um arquivo" e escolha o .json baixado).
+  Faça o mesmo no sentido contrário quando quiser voltar a estudar no PC.
+  Dica: depois de publicado, use sempre o celular como aparelho principal e faça um backup por semana.
+
+ATUALIZAR O APP (quando houver aulas/questões novas)
+  1. Abra o arquivo sw.js e aumente o número da VERSAO (ex.: 'rumo-ao-banco-v3' -> 'rumo-ao-banco-v4').
+  2. No GitHub: "Add file" > "Upload files", arraste os arquivos alterados (mantendo as pastas) e "Commit changes".
+  3. No celular, abra o app com internet; feche e abra de novo para carregar a versão nova.
+  O progresso NÃO se perde ao atualizar.
+
+
+=====================================================================
+PROGRESSO E BACKUP
+=====================================================================
+  XP, nível, sequência de dias, conquistas e revisões ficam salvos no navegador do aparelho.
+  Limpar os "dados de navegação" do navegador, ou desinstalar o app, apaga o progresso:
+  faça backup de vez em quando (menu ☰ > Backup do progresso).
+
+CONTEÚDO
+  10 matérias, 17 micro-aulas (10 a 13 cartões cada) e 158 questões no estilo Cesgranrio,
+  com o comentário de todas as alternativas.
+  Base: editais do Banco do Brasil 2023 (Escriturário – Agente Comercial) e da Caixa 2024 (Técnico Bancário Novo).
+  Quando sair edital novo, confira o conteúdo programático.
+
+AMPLIAR
+  Questões: um arquivo por matéria na pasta "conteudo". Aulas: um arquivo por matéria em "conteudo\aulas".
+  As instruções estão no início de conteudo\base.js. Arquivo novo? Inclua também na lista do sw.js.

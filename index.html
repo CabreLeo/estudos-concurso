@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rumo ao Banco – estudos para Técnico Bancário</title>
+<meta name="theme-color" content="#0d0f16">
+<meta name="description" content="Micro-aulas e questões para concurso de técnico bancário (BB e Caixa).">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icones/favicon.png">
+<link rel="apple-touch-icon" href="icones/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rumo ao Banco">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="topo">
+  <button class="marca" id="btnInicio" title="Início">🏦 <b>Rumo ao Banco</b></button>
+  <div class="nivel" id="nivelBox" title="Seu nível">
+    <span id="nivelTxt">Nv 1</span>
+    <div class="xpbarra"><i id="xpFill"></i></div>
+    <span id="xpTxt" class="peq">0 XP</span>
+  </div>
+  <div class="chip" id="streakChip" title="Dias seguidos estudando">🔥 <b id="streakTxt">0</b></div>
+  <div class="chip" id="metaChip" title="Meta de XP de hoje">🎯 <b id="metaTxt">0/60</b></div>
+  <div class="pomo" id="pomo" title="Pomodoro: clique para iniciar/pausar">
+    <button id="pomoBtn">🍅 <span id="pomoTxt">15:00</span></button>
+    <button id="pomoReset" class="mini" title="Zerar">↺</button>
+  </div>
+  <button class="chip menubtn" id="menuBtn" title="Menu" aria-label="Abrir menu">☰</button>
+</header>
+<main id="app"></main>
+<div id="overlay" hidden></div>
+<div id="toasts"></div>
+<canvas id="confete"></canvas>
+
+<script src="conteudo/base.js"></script>
+<script src="conteudo/portugues.js"></script>
+<script src="conteudo/matematica.js"></script>
+<script src="conteudo/bancarios.js"></script>
+<script src="conteudo/atualidades.js"></script>
+<script src="conteudo/informatica.js"></script>
+<script src="conteudo/vendas.js"></script>
+<script src="conteudo/probabilidade.js"></script>
+<script src="conteudo/ingles.js"></script>
+<script src="conteudo/etica.js"></script>
+<script src="conteudo/digitais.js"></script>
+<script src="conteudo/aulas/portugues.js"></script>
+<script src="conteudo/aulas/matematica.js"></script>
+<script src="conteudo/aulas/bancarios.js"></script>
+<script src="conteudo/aulas/atualidades.js"></script>
+<script src="conteudo/aulas/informatica.js"></script>
+<script src="conteudo/aulas/vendas.js"></script>
+<script src="conteudo/aulas/probabilidade.js"></script>
+<script src="conteudo/aulas/ingles.js"></script>
+<script src="conteudo/aulas/etica.js"></script>
+<script src="conteudo/aulas/digitais.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

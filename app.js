@@ -1,0 +1,728 @@
+/* Rumo ao Banco – app de estudos (offline). Progresso salvo no localStorage do navegador. */
+(function () {
+'use strict';
+
+const KEY = 'rumoaobanco_v1';
+const DIA = 86400000;
+const INTERVALOS = [0, 1, 3, 7, 15, 30];          // dias até rever, por "caixa" (revisão espaçada)
+const META_OPCOES = [50, 100, 150, 250];
+const MATS = window.CONTEUDO.materias;
+const app = document.getElementById('app');
+
+/* ---------- índice das questões ---------- */
+const QIDX = {};
+MATS.forEach(m => m.topicos.forEach(t => t.questoes.forEach((q, i) => {
+  QIDX[m.id + '.' + t.id + '.' + i] = { m, t, q, id: m.id + '.' + t.id + '.' + i };
+})));
+const matPorId = id => MATS.find(m => m.id === id);
+
+/* ---------- estado salvo ---------- */
+function padrao() {
+  return { xp: 0, dias: {}, ultimoDia: null, streak: 0, melhorStreak: 0, aulas: {}, q: {}, conq: {},
+    resp: 0, certas: 0, melhorCombo: 0, pomos: 0, revAcertos: 0,
+    cfg: { som: true, foco: 15, pausa: 5, meta: 100, fonte: 'm' } };
+}
+let S;
+try { S = Object.assign(padrao(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = padrao(); }
+S.cfg = Object.assign(padrao().cfg, S.cfg || {});
+const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+function chaveDia(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+const hoje = () => chaveDia();
+const ontem = () => chaveDia(new Date(Date.now() - DIA));
+
+/* ---------- níveis ---------- */
+const TITULOS = ['Calouro', 'Candidato', 'Concurseiro', 'Focado', 'Estrategista', 'Aprovável',
+  'Quase lá', 'Aprovado!', 'Gerente de Agência', 'Lenda do Edital'];
+const xpDoNivel = n => 50 * n * (n - 1);          // Nv1 = 0, Nv2 = 100, Nv3 = 300, Nv4 = 600...
+function nivel(xp) { let n = 1; while (xpDoNivel(n + 1) <= xp) n++; return n; }
+const titulo = n => TITULOS[Math.min(n - 1, TITULOS.length - 1)];
+
+/* ---------- sons (WebAudio, sem arquivos) ---------- */
+let actx = null;
+function tom(freq, ini, dur, tipo, vol) {
+  if (!S.cfg.som) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = tipo || 'sine'; o.frequency.value = freq;
+    const t0 = actx.currentTime + ini;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.15, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
+  } catch (e) {}
+}
+const som = {
+  acerto: () => { tom(660, 0, .15); tom(990, .1, .25); },
+  erro: () => { tom(220, 0, .3, 'triangle', .12); },
+  nivel: () => { [523, 659, 784, 1046].forEach((f, i) => tom(f, i * .12, .3)); },
+  conquista: () => { [784, 988, 1175].forEach((f, i) => tom(f, i * .1, .35, 'triangle')); },
+  pomo: () => { [0, .35, .7].forEach(t => tom(880, t, .25, 'square', .08)); }
+};
+
+/* ---------- efeitos visuais ---------- */
+function toast(html, ouro) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (ouro ? ' ouro' : '');
+  el.innerHTML = html;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => { el.style.transition = 'opacity .4s'; el.style.opacity = 0; }, 3800);
+  setTimeout(() => el.remove(), 4300);
+}
+function xpFlutuante(n, x, y) {
+  const el = document.createElement('div');
+  el.className = 'xpfloat'; el.textContent = '+' + n + ' XP';
+  el.style.left = (x || innerWidth / 2) + 'px'; el.style.top = (y || innerHeight / 2) + 'px';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 1200);
+}
+const cv = document.getElementById('confete'), cx = cv.getContext('2d');
+function confete(qtd) {
+  cv.width = innerWidth; cv.height = innerHeight;
+  const cores = ['#7c5cff', '#00d1a0', '#fbbf24', '#ef4444', '#4f8cff', '#ff6bd6'];
+  const ps = Array.from({ length: qtd || 140 }, () => ({
+    x: innerWidth / 2 + (Math.random() - .5) * 200, y: innerHeight / 3,
+    vx: (Math.random() - .5) * 14, vy: -Math.random() * 13 - 4, r: Math.random() * 6 + 4,
+    c: cores[Math.floor(Math.random() * cores.length)], a: Math.random() * 6
+  }));
+  let f = 0;
+  (function passo() {
+    cx.clearRect(0, 0, cv.width, cv.height);
+    ps.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.vy += .35; p.a += .2;
+      cx.save(); cx.translate(p.x, p.y); cx.rotate(p.a); cx.fillStyle = p.c;
+      cx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); cx.restore();
+    });
+    if (++f < 110) requestAnimationFrame(passo); else cx.clearRect(0, 0, cv.width, cv.height);
+  })();
+}
+
+/* ---------- XP, sequência, meta ---------- */
+function registrarDia() {
+  const d = hoje();
+  if (S.ultimoDia === d) return;
+  S.streak = (S.ultimoDia === ontem()) ? S.streak + 1 : 1;
+  S.ultimoDia = d;
+  S.melhorStreak = Math.max(S.melhorStreak, S.streak);
+  if (S.streak > 1) toast('🔥 <b>' + S.streak + ' dias seguidos!</b> Continue assim.');
+}
+function ganharXP(n, ev) {
+  registrarDia();
+  const antes = nivel(S.xp), metaAntes = (S.dias[hoje()] || 0) >= S.cfg.meta;
+  S.xp += n;
+  S.dias[hoje()] = (S.dias[hoje()] || 0) + n;
+  if (ev) xpFlutuante(n, ev.clientX, ev.clientY - 20);
+  const depois = nivel(S.xp);
+  if (depois > antes) {
+    som.nivel(); confete(180);
+    toast('⬆️ <b>Nível ' + depois + '!</b> Agora você é <b>' + titulo(depois) + '</b>.', true);
+  }
+  if (!metaAntes && S.dias[hoje()] >= S.cfg.meta) {
+    confete(120); toast('🎯 <b>Meta do dia batida!</b> Qualquer coisa a mais é bônus.', true);
+    conquistar('meta');
+  }
+  checarConquistas();
+  salvar(); topo();
+}
+
+/* ---------- conquistas ---------- */
+const CONQ = [
+  ['aula1', '📖', 'Primeira aula', 'Concluiu a primeira micro-aula'],
+  ['q1', '✍️', 'Quebrou o gelo', 'Respondeu a primeira questão'],
+  ['combo5', '🔥', 'Pegando fogo', '5 acertos seguidos'],
+  ['combo10', '☄️', 'Imparável', '10 acertos seguidos'],
+  ['perfeito', '💯', 'Gabaritou', 'Acertou todas numa sessão de 10'],
+  ['streak3', '📅', 'Três dias', 'Estudou 3 dias seguidos'],
+  ['streak7', '🗓️', 'Uma semana', 'Estudou 7 dias seguidos'],
+  ['streak30', '🏆', 'Um mês!', 'Estudou 30 dias seguidos'],
+  ['q50', '🎒', '50 questões', 'Respondeu 50 questões'],
+  ['q150', '📚', '150 questões', 'Respondeu 150 questões'],
+  ['pomo1', '🍅', 'Primeiro pomodoro', 'Completou um ciclo de foco'],
+  ['pomo10', '🧠', 'Foco de aço', 'Completou 10 pomodoros'],
+  ['rev10', '🔁', 'Aprendeu com os erros', 'Acertou 10 questões na revisão'],
+  ['meta', '🎯', 'Meta batida', 'Bateu a meta de XP de um dia'],
+  ['todas', '🧭', 'Explorador do edital', 'Fez uma aula de cada matéria'],
+  ['nivel5', '⭐', 'Nível 5', 'Chegou ao nível 5'],
+  ['sem_desculpa', '🐢', 'Sem desculpa', 'Fez o modo "só 3 questões" num dia difícil']
+];
+function conquistar(id) {
+  if (S.conq[id]) return;
+  const c = CONQ.find(x => x[0] === id); if (!c) return;
+  S.conq[id] = hoje(); salvar();
+  som.conquista();
+  toast('🏅 <b>Conquista:</b> ' + c[1] + ' ' + c[2] + '<br><span class="peq">' + c[3] + '</span>', true);
+}
+function checarConquistas() {
+  if (S.resp >= 1) conquistar('q1');
+  if (S.resp >= 50) conquistar('q50');
+  if (S.resp >= 150) conquistar('q150');
+  if (S.melhorCombo >= 5) conquistar('combo5');
+  if (S.melhorCombo >= 10) conquistar('combo10');
+  if (S.streak >= 3) conquistar('streak3');
+  if (S.streak >= 7) conquistar('streak7');
+  if (S.streak >= 30) conquistar('streak30');
+  if (S.pomos >= 1) conquistar('pomo1');
+  if (S.pomos >= 10) conquistar('pomo10');
+  if (S.revAcertos >= 10) conquistar('rev10');
+  if (nivel(S.xp) >= 5) conquistar('nivel5');
+  if (Object.keys(S.aulas).length) conquistar('aula1');
+  if (MATS.every(m => m.topicos.some(t => S.aulas[m.id + '.' + t.id]))) conquistar('todas');
+}
+
+/* ---------- progresso ---------- */
+const dominada = id => S.q[id] && S.q[id].box >= 3;
+function progMateria(m) {
+  let tot = 0, ok = 0, aulas = 0;
+  m.topicos.forEach(t => {
+    tot += 1 + t.questoes.length;
+    if (S.aulas[m.id + '.' + t.id]) { ok++; aulas++; }
+    t.questoes.forEach((q, i) => { if (dominada(m.id + '.' + t.id + '.' + i)) ok++; });
+  });
+  return { pct: tot ? Math.round(100 * ok / tot) : 0, aulas, totalAulas: m.topicos.length };
+}
+function pendentesRevisao() {
+  const agora = Date.now();
+  return Object.keys(S.q).filter(id => QIDX[id] && S.q[id].erros > 0 && S.q[id].due <= agora)
+    .sort((a, b) => S.q[a].box - S.q[b].box || S.q[a].due - S.q[b].due);
+}
+function proximaAula() {
+  for (const m of MATS) for (const t of m.topicos) if (!S.aulas[m.id + '.' + t.id]) return { m, t };
+  return null;
+}
+
+/* ---------- topo ---------- */
+function topo() {
+  const n = nivel(S.xp), a = xpDoNivel(n), b = xpDoNivel(n + 1);
+  document.getElementById('nivelTxt').innerHTML = 'Nv ' + n + '<span class="titnv"> · ' + titulo(n) + '</span>';
+  document.getElementById('xpFill').style.width = Math.round(100 * (S.xp - a) / (b - a)) + '%';
+  document.getElementById('xpTxt').textContent = S.xp + ' / ' + b + ' XP';
+  const viva = S.ultimoDia === hoje() || S.ultimoDia === ontem();
+  document.getElementById('streakTxt').textContent = viva ? S.streak : 0;
+  document.getElementById('metaTxt').textContent = Math.min(S.dias[hoje()] || 0, 9999) + '/' + S.cfg.meta;
+  document.documentElement.classList.toggle('fonte-p', S.cfg.fonte === 'p');
+  document.documentElement.classList.toggle('fonte-g', S.cfg.fonte === 'g');
+}
+
+/* ---------- utilidades ---------- */
+const embaralhar = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const LETRAS = 'ABCDE';
+let teclas = null;                      // handler de teclado da tela atual
+let teclasOverlay = null;               // handler do menu/tutorial quando abertos (têm prioridade)
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (teclasOverlay) { teclasOverlay(e); return; }
+  if (teclas) teclas(e);
+});
+function tela(html) { teclas = null; app.innerHTML = html; window.scrollTo(0, 0); }
+const pesoTags = m => (m.pesos.BB ? '<span class="tag bb">BB: ' + m.pesos.BB + ' questões</span>' : '') +
+  (m.pesos.Caixa ? '<span class="tag cx">Caixa: ' + m.pesos.Caixa + ' questões</span>' : '');
+const FRASES_OK = ['Mandou bem!', 'Isso aí! 🎉', 'Certíssimo!', 'Boa! Mais uma no bolso.', 'Afiado(a)!', 'Perfeito!'];
+const FRASES_NO = ['Errar aqui é bem melhor que na prova. Ela volta na revisão 😉', 'Quase! Leia a explicação e segue o jogo.',
+  'Tudo bem: agora você não esquece mais.', 'Faz parte. O importante é entender o porquê.'];
+const sorteia = a => a[Math.floor(Math.random() * a.length)];
+
+/* ================= TELAS ================= */
+
+function telaInicio() {
+  const rev = pendentesRevisao().length, prox = proximaAula();
+  const xpHoje = S.dias[hoje()] || 0, pct = Math.min(100, Math.round(100 * xpHoje / S.cfg.meta));
+  const h = new Date().getHours(), oi = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  const msgMeta = xpHoje === 0 ? 'Comece com qualquer coisa pequena. 3 questões já contam!' :
+    pct >= 100 ? 'Meta batida! 🎉 Agora é bônus.' : 'Faltam ' + (S.cfg.meta - xpHoje) + ' XP para a meta de hoje.';
+  tela(`
+  <div class="painel boasvindas">
+    <div><h1>${oi}! 👋</h1><div class="peq">${msgMeta}</div></div>
+    <div class="meta"><div class="linha" style="justify-content:space-between"><span>🎯 Meta de hoje</span><b>${xpHoje}/${S.cfg.meta} XP</b></div>
+      <div class="barra"><i style="width:${pct}%"></i></div></div>
+  </div>
+  <div class="botoes">
+    <button class="grande destaque" id="b10"><span class="t">⚡ 10 questões rápidas</span><span class="d">Mistura de matérias, ~8 min</span></button>
+    <button class="grande verde" id="bRev" ${rev ? '' : 'disabled'}><span class="t">🔁 Revisar erros (${rev})</span><span class="d">${rev ? 'Questões que você errou e estão no ponto de rever' : 'Nada para revisar agora'}</span></button>
+    <button class="grande" id="b3"><span class="t">🐢 Só 3 questões</span><span class="d">Para os dias sem vontade. Começar é o mais difícil.</span></button>
+    ${prox ? `<button class="grande" id="bProx"><span class="t">▶ Próxima aula</span><span class="d">${prox.m.icone} ${prox.t.titulo} · ${prox.t.min} min</span></button>` : ''}
+  </div>
+  <h2>Matérias do edital</h2>
+  <div class="materias">
+    ${MATS.map(m => { const p = progMateria(m); return `
+      <button class="mat" data-m="${m.id}" style="--cor:${m.cor}">
+        <div class="nome">${m.icone} ${m.nome}</div>
+        <div class="tags">${pesoTags(m)}</div>
+        <div class="barra"><i style="width:${p.pct}%"></i></div>
+        <div class="peq">${p.pct}% · ${p.aulas}/${p.totalAulas} aulas</div>
+      </button>`; }).join('')}
+  </div>
+  <div class="peq" style="margin-top:8px">Questões por matéria nos últimos editais: Banco do Brasil 2023 (Escriturário – Agente Comercial) e Caixa 2024 (Técnico Bancário Novo), ambos da Cesgranrio. Confira sempre o edital novo quando sair.</div>
+  <div class="rodape">
+    <button class="btn sec" id="bConq">🏅 Conquistas (${Object.keys(S.conq).length}/${CONQ.length})</button>
+    <button class="btn sec" id="bEst">📊 Estatísticas</button>
+    <button class="btn sec" id="bCfg">⚙️ Ajustes e backup</button>
+    <button class="btn verde" id="bInstalar" ${pedidoInstalar ? '' : 'hidden'}>📲 Instalar app</button>
+  </div>`);
+  document.getElementById('bInstalar').onclick = instalar;
+  document.getElementById('b10').onclick = () => iniciarQuiz(selecionar(10), '10 questões rápidas');
+  document.getElementById('b3').onclick = () => iniciarQuiz(selecionar(3), 'Só 3 questões', { semDesculpa: true });
+  if (rev) document.getElementById('bRev').onclick = () => iniciarQuiz(pendentesRevisao().slice(0, 10), 'Revisão dos erros', { revisao: true });
+  if (prox) document.getElementById('bProx').onclick = () => telaAula(prox.m.id, prox.t.id);
+  app.querySelectorAll('.mat').forEach(b => b.onclick = () => telaMateria(b.dataset.m));
+  document.getElementById('bConq').onclick = telaConquistas;
+  document.getElementById('bEst').onclick = telaEstatisticas;
+  document.getElementById('bCfg').onclick = telaAjustes;
+}
+
+function telaMateria(mid) {
+  const m = matPorId(mid), p = progMateria(m);
+  tela(`
+  <button class="btn sec" id="voltar">← Início</button>
+  <div class="painel" style="margin-top:12px;border-left:8px solid ${m.cor}">
+    <h1>${m.icone} ${m.nome}</h1>
+    <div class="tags">${pesoTags(m)}</div>
+    <div class="barra"><i style="width:${p.pct}%"></i></div>
+    <div class="peq">${p.pct}% dominado · uma questão conta como dominada depois de acertar algumas vezes, com intervalos</div>
+    ${m.resumo ? `<p class="peq">${m.resumo}</p>` : ''}
+    <div class="linha" style="margin-top:10px"><button class="btn" id="b10m">⚡ 10 questões desta matéria</button></div>
+  </div>
+  ${m.topicos.map(t => {
+    const ids = t.questoes.map((q, i) => m.id + '.' + t.id + '.' + i);
+    const dom = ids.filter(dominada).length, vistas = ids.filter(id => S.q[id]).length;
+    const feita = S.aulas[m.id + '.' + t.id];
+    return `<div class="topico">
+      <div class="info"><div class="tt">${feita ? '<span class="feito">✓</span> ' : ''}${t.titulo}</div>
+        <div class="peq">⏱ ${t.min} min de aula · ${t.questoes.length} questões · vistas ${vistas} · dominadas ${dom}</div>
+        <div class="barra" style="margin-top:6px;height:7px"><i style="width:${Math.round(100 * dom / ids.length)}%"></i></div></div>
+      <button class="btn ${feita ? 'sec' : ''}" data-aula="${t.id}">${feita ? 'Rever aula' : '📖 Aula'}</button>
+      <button class="btn ${feita ? '' : 'sec'}" data-q="${t.id}">✍️ Questões</button>
+    </div>`; }).join('')}`);
+  document.getElementById('voltar').onclick = telaInicio;
+  document.getElementById('b10m').onclick = () => iniciarQuiz(selecionar(10, mid), m.nome, { voltar: mid });
+  app.querySelectorAll('[data-aula]').forEach(b => b.onclick = () => telaAula(mid, b.dataset.aula));
+  app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+    const t = m.topicos.find(x => x.id === b.dataset.q);
+    const ids = embaralhar(t.questoes.map((q, i) => m.id + '.' + t.id + '.' + i));
+    // primeiro as nunca vistas / erradas, depois as outras
+    ids.sort((x, y) => (S.q[x] ? S.q[x].box + 1 : 0) - (S.q[y] ? S.q[y].box + 1 : 0));
+    iniciarQuiz(ids, t.titulo, { voltar: mid });
+  });
+}
+
+/* escolhe questões: revisões vencidas primeiro, depois inéditas de aulas já feitas, depois o resto */
+function selecionar(n, mid) {
+  const todos = Object.keys(QIDX).filter(id => !mid || QIDX[id].m.id === mid);
+  const agora = Date.now();
+  const rev = embaralhar(todos.filter(id => S.q[id] && S.q[id].erros > 0 && S.q[id].due <= agora)).slice(0, Math.ceil(n / 3));
+  const ineditasAula = embaralhar(todos.filter(id => !S.q[id] && S.aulas[QIDX[id].m.id + '.' + QIDX[id].t.id]));
+  const ineditas = embaralhar(todos.filter(id => !S.q[id]));
+  const vencidas = embaralhar(todos.filter(id => S.q[id] && S.q[id].due <= agora));
+  const resto = embaralhar(todos);
+  const out = [];
+  for (const lista of [rev, ineditasAula, ineditas, vencidas, resto])
+    for (const id of lista) { if (out.length >= n) break; if (!out.includes(id)) out.push(id); }
+  return embaralhar(out);
+}
+
+/* ---------- aula em cartões ---------- */
+function telaAula(mid, tid) {
+  const m = matPorId(mid), t = m.topicos.find(x => x.id === tid);
+  let i = 0;
+  const ini = Date.now();
+  function render() {
+    const c = t.aula[i], ultimo = i === t.aula.length - 1;
+    let corpo;
+    if (typeof c === 'string') corpo = c;
+    else corpo = `<h3>⚡ Checagem rápida</h3><p>${c.check}</p>` + c.ops.map((o, k) =>
+      `<button class="alt" data-k="${k}"><span class="l">${LETRAS[k]}</span><span class="c">${o}</span></button>`).join('') +
+      '<div id="chkFb"></div>';
+    tela(`<div class="aula">
+      <div class="linha" style="justify-content:space-between"><button class="btn sec" id="sair">✕ Sair</button>
+        <span class="peq">${m.icone} ${m.nome} · ${t.titulo} · cartão ${i + 1}/${t.aula.length}</span></div>
+      <div class="pontos">${t.aula.map((x, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="cartao">${corpo}</div>
+      <div class="navaula">
+        <button class="btn sec" id="ant" ${i ? '' : 'style="visibility:hidden"'}>← Voltar</button>
+        <button class="btn ${ultimo ? 'verde' : ''}" id="prox">${ultimo ? '✓ Concluir aula (+20 XP) e ir para as questões' : 'Próximo →'}</button>
+      </div>
+      <div class="dica-tecla">Teclas: ← → para navegar · Enter avança</div></div>`);
+    document.getElementById('sair').onclick = () => telaMateria(mid);
+    document.getElementById('ant').onclick = () => { if (i) { i--; render(); } };
+    document.getElementById('prox').onclick = avancar;
+    if (typeof c !== 'string') app.querySelectorAll('.alt').forEach(b => b.onclick = () => {
+      const k = +b.dataset.k;
+      app.querySelectorAll('.alt').forEach((x, j) => { x.disabled = true; if (j === c.c) x.classList.add('certa'); });
+      if (k !== c.c) { b.classList.add('errada'); som.erro(); } else som.acerto();
+      document.getElementById('chkFb').innerHTML = `<div class="feedback ${k === c.c ? 'bom' : 'ruim'}">${k === c.c ? '✅ Isso!' : '❌ Não foi dessa vez.'} ${c.exp || ''}</div>`;
+    });
+    teclas = e => {
+      const pos = 'ABCDE'.indexOf(e.key.toUpperCase());
+      const alts = app.querySelectorAll('.alt:not([disabled])');
+      if (e.key.length === 1 && pos >= 0 && pos < alts.length) { alts[pos].click(); return; }
+      if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); avancar(); }
+      else if (e.key === 'ArrowLeft' && i) { i--; render(); }
+    };
+  }
+  function avancar() {
+    if (i < t.aula.length - 1) { i++; render(); return; }
+    const k = m.id + '.' + t.id, primeira = !S.aulas[k];
+    S.aulas[k] = { data: hoje(), seg: Math.round((Date.now() - ini) / 1000) };
+    if (primeira) { ganharXP(20); confete(90); } else { salvar(); }
+    const ids = embaralhar(t.questoes.map((q, j) => m.id + '.' + t.id + '.' + j));
+    iniciarQuiz(ids, t.titulo, { voltar: mid, posAula: true });
+  }
+  render();
+}
+
+/* ---------- quiz ---------- */
+function iniciarQuiz(ids, nome, op) {
+  op = op || {};
+  if (!ids.length) { toast('Nenhuma questão disponível aqui.'); return; }
+  const sess = { ids, i: 0, certas: 0, xp: 0, combo: 0, erros: [] };
+  function render() {
+    const { m, t, q, id } = QIDX[sess.ids[sess.i]];
+    const ordem = embaralhar([0, 1, 2, 3, 4].slice(0, q.a.length));
+    let respondida = false;
+    tela(`<div class="quiz">
+      <div class="qtopo"><button class="btn sec" id="sair">✕ Sair</button>
+        <span>${nome} · questão ${sess.i + 1}/${sess.ids.length}</span>
+        <span class="combo">${sess.combo >= 2 ? '🔥 combo x' + sess.combo : ''}</span>
+        <span>⭐ +${sess.xp} XP</span></div>
+      <div class="barra" style="margin-top:10px"><i style="width:${Math.round(100 * sess.i / sess.ids.length)}%"></i></div>
+      <div class="enun"><span class="origem">${m.icone} ${m.nome} · ${t.titulo}${S.q[id] && S.q[id].erros ? ' · 🔁 você já errou esta' : ''}</span>${q.q}</div>
+      ${ordem.map((k, pos) => `<button class="alt" data-k="${k}"><span class="l">${LETRAS[pos]}</span><span class="c">${q.a[k]}<span class="exp" hidden></span></span></button>`).join('')}
+      <div id="fb"></div>
+      <div class="dica-tecla">Teclas: A–E ou 1–5 para responder · Enter para a próxima</div></div>`);
+    document.getElementById('sair').onclick = () => fim(true);
+    const botoes = [...app.querySelectorAll('.alt')];
+    function responder(k, ev) {
+      if (respondida) return; respondida = true;
+      const certo = k === q.c;
+      botoes.forEach(b => {
+        b.disabled = true;
+        const kk = +b.dataset.k;
+        if (kk === q.c) b.classList.add('certa');
+        if (kk === k && !certo) b.classList.add('errada');
+        const ex = b.querySelector('.exp');            // comentário só entra na tela depois da resposta
+        ex.innerHTML = q.e ? q.e[kk] : '';
+        ex.hidden = false;
+      });
+      // revisão espaçada
+      const st = S.q[id] || { box: 0, due: 0, acertos: 0, erros: 0 };
+      if (certo) { st.acertos++; st.box = S.q[id] ? Math.min(st.box + 1, 5) : 2; }
+      else { st.erros++; st.box = 0; }
+      st.due = Date.now() + INTERVALOS[st.box] * DIA - (st.box ? 3 * 3600000 : 0);
+      st.ult = hoje();
+      S.q[id] = st; S.resp++;
+      let ganho;
+      if (certo) {
+        S.certas++; sess.certas++; sess.combo++;
+        S.melhorCombo = Math.max(S.melhorCombo, sess.combo);
+        ganho = 10 + (sess.combo >= 3 ? 5 : 0) + (op.revisao ? 2 : 0);
+        if (op.revisao) S.revAcertos++;
+        som.acerto();
+        if (sess.combo === 5 || sess.combo === 10) confete(80);
+      } else {
+        sess.combo = 0; sess.erros.push(id); ganho = 2; som.erro();
+      }
+      sess.xp += ganho;
+      const r = (ev && ev.currentTarget) ? ev.currentTarget.getBoundingClientRect() : null;
+      ganharXP(ganho, r ? { clientX: r.right - 120, clientY: r.top } : null);
+      const ultima = sess.i === sess.ids.length - 1;
+      document.getElementById('fb').innerHTML = `<div class="feedback ${certo ? 'bom' : 'ruim'}">
+        ${certo ? '✅ ' + sorteia(FRASES_OK) + (sess.combo >= 3 ? ' 🔥 combo x' + sess.combo + ' (+5 XP)' : '') : '❌ ' + sorteia(FRASES_NO)}
+        <div class="peq" style="color:#ddd;font-weight:400;margin-top:4px">Leia o comentário embaixo de cada alternativa.</div></div>
+        <div class="linha" style="justify-content:flex-end"><button class="btn" id="seg">${ultima ? 'Ver resultado →' : 'Próxima →'}</button></div>`;
+      document.getElementById('seg').onclick = proxima;
+      document.getElementById('seg').focus({ preventScroll: true });
+      document.getElementById('fb').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const xpTopo = app.querySelector('.qtopo span:last-child'); if (xpTopo) xpTopo.textContent = '⭐ +' + sess.xp + ' XP';
+    }
+    botoes.forEach(b => b.onclick = ev => responder(+b.dataset.k, ev));
+    teclas = e => {
+      const k = e.key.toUpperCase();
+      let pos = LETRAS.indexOf(k); if (pos < 0 && '12345'.includes(k)) pos = +k - 1;
+      if (!respondida && pos >= 0 && pos < botoes.length && k.length === 1) { botoes[pos].click(); return; }
+      if (respondida && e.key === 'Enter') { e.preventDefault(); proxima(); }
+    };
+  }
+  function proxima() { if (sess.i < sess.ids.length - 1) { sess.i++; render(); } else fim(false); }
+  function fim(saiu) {
+    const feitas = saiu ? sess.i + (app.querySelector('.alt[disabled]') ? 1 : 0) : sess.ids.length;
+    if (!feitas) { op.voltar ? telaMateria(op.voltar) : telaInicio(); return; }
+    if (!saiu) {
+      ganharXP(15);
+      sess.xp += 15;
+      if (op.semDesculpa) conquistar('sem_desculpa');
+      if (sess.ids.length >= 10 && sess.certas === sess.ids.length) conquistar('perfeito');
+    }
+    const pct = Math.round(100 * sess.certas / feitas);
+    if (pct >= 70) confete(160);
+    const msg = pct === 100 ? 'Gabaritou! 💯' : pct >= 70 ? 'Muito bom! 💪' : pct >= 40 ? 'Bom treino. Os erros já estão na sua revisão.' : 'Dia de aprender. Os erros voltam na revisão para fixar.';
+    tela(`<div class="painel resultado">
+      <div class="peq">${nome}${saiu ? ' (interrompido)' : ''}</div>
+      <div class="grandao">${sess.certas}/${feitas}</div>
+      <h2 style="margin-top:0">${msg}</h2>
+      <p>⭐ <b>+${sess.xp} XP</b> nesta sessão ${saiu ? '' : '(inclui +15 de bônus por terminar)'} · 🔥 melhor combo geral: ${S.melhorCombo}</p>
+      ${op.posAula ? '<p class="peq">Aula concluída! As questões que você errou vão aparecer de novo na revisão nos próximos dias.</p>' : ''}
+      <div class="linha" style="justify-content:center;margin-top:14px">
+        <button class="btn" id="mais">⚡ Mais 10 rápidas</button>
+        ${pendentesRevisao().length ? `<button class="btn verde" id="rev">🔁 Revisar erros (${pendentesRevisao().length})</button>` : ''}
+        ${op.voltar ? '<button class="btn sec" id="mat">↩ Voltar à matéria</button>' : ''}
+        <button class="btn sec" id="ini">🏠 Início</button>
+      </div>
+      <p class="peq" style="margin-top:16px">Dica TDAH: levante, beba água e respire 1 minuto antes da próxima rodada. 💧</p>
+    </div>`);
+    document.getElementById('mais').onclick = () => iniciarQuiz(selecionar(10, op.voltar), op.voltar ? matPorId(op.voltar).nome : '10 questões rápidas', { voltar: op.voltar });
+    const br = document.getElementById('rev'); if (br) br.onclick = () => iniciarQuiz(pendentesRevisao().slice(0, 10), 'Revisão dos erros', { revisao: true });
+    const bm = document.getElementById('mat'); if (bm) bm.onclick = () => telaMateria(op.voltar);
+    document.getElementById('ini').onclick = telaInicio;
+    teclas = e => { if (e.key === 'Enter') document.getElementById('mais').click(); };
+  }
+  render();
+}
+
+/* ---------- conquistas, estatísticas, ajustes ---------- */
+function telaConquistas() {
+  tela(`<button class="btn sec" id="voltar">← Início</button><h1>🏅 Conquistas</h1>
+    <div class="conqs">${CONQ.map(c => `<div class="conq ${S.conq[c[0]] ? 'tem' : ''}"><div class="ic">${c[1]}</div><b>${c[2]}</b><div class="peq">${c[3]}${S.conq[c[0]] ? ' · ' + S.conq[c[0]].split('-').reverse().join('/') : ''}</div></div>`).join('')}</div>`);
+  document.getElementById('voltar').onclick = telaInicio;
+}
+
+function telaEstatisticas() {
+  const dias = [];
+  const base = new Date(); base.setHours(12, 0, 0, 0);
+  const inicio = new Date(base.getTime() - 34 * DIA);
+  inicio.setTime(inicio.getTime() - inicio.getDay() * DIA);      // começa num domingo
+  for (let d = new Date(inicio); d <= base; d = new Date(d.getTime() + DIA)) dias.push(chaveDia(d));
+  const porMat = MATS.map(m => {
+    let r = 0, c = 0;
+    Object.keys(S.q).forEach(id => { if (QIDX[id] && QIDX[id].m.id === m.id) { r += S.q[id].acertos + S.q[id].erros; c += S.q[id].acertos; } });
+    return { m, r, c };
+  });
+  tela(`<button class="btn sec" id="voltar">← Início</button><h1>📊 Estatísticas</h1>
+    <div class="botoes">
+      <div class="grande"><span class="t">${S.resp}</span><span class="d">respostas no total</span></div>
+      <div class="grande"><span class="t">${S.resp ? Math.round(100 * S.certas / S.resp) : 0}%</span><span class="d">de acerto geral</span></div>
+      <div class="grande"><span class="t">${S.melhorStreak} dias</span><span class="d">melhor sequência</span></div>
+      <div class="grande"><span class="t">${S.pomos} 🍅</span><span class="d">pomodoros completos</span></div>
+    </div>
+    <h2>Últimas semanas</h2>
+    <div class="painel"><div class="cal">${dias.map(d => { const x = S.dias[d] || 0; return `<i title="${d.split('-').reverse().join('/')}: ${x} XP" class="${x >= S.cfg.meta ? 'n3' : x >= S.cfg.meta / 2 ? 'n2' : x ? 'n1' : ''} ${d === hoje() ? 'hoje' : ''}"></i>`; }).join('')}</div>
+    <div class="peq" style="margin-top:8px">Cada quadrado é um dia (dom → sáb). Verde = meta batida.</div></div>
+    <h2>Acerto por matéria</h2>
+    <div class="painel">${porMat.map(p => `<div style="margin:8px 0"><div class="linha" style="justify-content:space-between"><span>${p.m.icone} ${p.m.nome}</span><span class="peq">${p.r ? Math.round(100 * p.c / p.r) + '% de ' + p.r : 'sem respostas'}</span></div>
+      <div class="barra" style="height:8px"><i style="width:${p.r ? Math.round(100 * p.c / p.r) : 0}%"></i></div></div>`).join('')}
+    <div class="peq">Matéria com acerto baixo = faça a aula de novo e depois as 10 questões dela.</div></div>`);
+  document.getElementById('voltar').onclick = telaInicio;
+}
+
+function telaAjustes() {
+  const opc = (lista, atual, suf) => lista.map(v => `<option value="${v}" ${v === atual ? 'selected' : ''}>${v}${suf}</option>`).join('');
+  tela(`<button class="btn sec" id="voltar">← Início</button><h1>⚙️ Ajustes e backup</h1>
+    <div class="painel">
+      <p class="linha">🍅 Foco: <select id="cFoco">${opc([10, 15, 20, 25], S.cfg.foco, ' min')}</select>
+        &nbsp; Pausa: <select id="cPausa">${opc([3, 5, 10], S.cfg.pausa, ' min')}</select></p>
+      <p class="peq">Para TDAH, blocos de 10–15 min costumam funcionar melhor que os 25 min clássicos. Aumente aos poucos.</p>
+      <p class="linha">🎯 Meta diária: <select id="cMeta">${opc(META_OPCOES, S.cfg.meta, ' XP')}</select></p>
+      <p class="peq">100 XP ≈ uma rodada de 10 questões bem feita, ou uma aula + algumas questões. Meta pequena e diária vence meta grande e abandonada.</p>
+    </div>
+    <h2 id="secBackup">Backup do progresso</h2>
+    <div class="painel">
+      <p class="peq">O progresso fica salvo neste aparelho, neste navegador. Para não perder, ou para levar do PC para o celular (e vice-versa), use um dos jeitos abaixo.</p>
+      <p><b>Jeito 1 – arquivo</b></p>
+      <div class="linha"><button class="btn" id="exp">💾 Salvar backup (arquivo)</button>
+        ${navigator.canShare ? '<button class="btn" id="shr">📤 Enviar backup (WhatsApp, e-mail…)</button>' : ''}
+        <label class="btn sec" style="cursor:pointer">📂 Restaurar de um arquivo<input type="file" id="imp"></label></div>
+      <p class="peq">No celular, o arquivo salvo vai para a pasta Downloads. Para restaurar, toque em "Restaurar de um arquivo" e escolha o .json.</p>
+      <p style="margin-top:14px"><b>Jeito 2 – código de texto</b> (bom para mandar para si mesmo no WhatsApp ou e-mail)</p>
+      <div class="linha"><button class="btn sec" id="copiar">📋 Copiar código do progresso</button></div>
+      <textarea class="codigo" id="codigo" placeholder="Cole aqui o código copiado no outro aparelho e toque em Restaurar do código"></textarea>
+      <div class="linha"><button class="btn sec" id="colar">♻️ Restaurar do código</button>
+        <button class="btn sec" id="zerar" style="background:#4c1d1d">🗑 Zerar tudo</button></div>
+      <p class="peq">Restaurar substitui o progresso deste aparelho pelo do backup.</p>
+    </div>`);
+  function restaurar(txt) {
+    try {
+      const d = JSON.parse(txt.trim()); if (typeof d.xp !== 'number') throw 0;
+      if (S.resp > 0 && !confirm('Substituir o progresso deste aparelho (' + S.xp + ' XP) pelo do backup (' + d.xp + ' XP)?')) return;
+      S = Object.assign(padrao(), d); S.cfg = Object.assign(padrao().cfg, d.cfg || {}); salvar(); topo();
+      toast('✅ Backup restaurado! ' + S.xp + ' XP.'); telaInicio();
+    } catch (err) { toast('❌ Backup inválido. Confira se copiou o código inteiro.'); }
+  }
+  const nomeBackup = () => 'backup-estudos-' + hoje() + '.json';
+  const shr = document.getElementById('shr');
+  if (shr) shr.onclick = () => {
+    const f = new File([JSON.stringify(S)], nomeBackup(), { type: 'application/json' });
+    if (navigator.canShare({ files: [f] })) navigator.share({ files: [f], title: 'Backup Rumo ao Banco' }).catch(() => {});
+    else toast('Este aparelho não envia arquivos assim. Use "Salvar backup" ou o código de texto.');
+  };
+  document.getElementById('copiar').onclick = () => {
+    const txt = JSON.stringify(S), ta = document.getElementById('codigo');
+    ta.value = txt;
+    const ok = () => toast('📋 Código copiado! Cole no outro aparelho, em Ajustes > Restaurar do código.');
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(ok, () => { ta.select(); document.execCommand('copy'); ok(); });
+    else { ta.select(); document.execCommand('copy'); ok(); }
+  };
+  document.getElementById('colar').onclick = () => restaurar(document.getElementById('codigo').value);
+  document.getElementById('voltar').onclick = telaInicio;
+  document.getElementById('cFoco').onchange = e => { S.cfg.foco = +e.target.value; salvar(); pomoZerar(); };
+  document.getElementById('cPausa').onchange = e => { S.cfg.pausa = +e.target.value; salvar(); };
+  document.getElementById('cMeta').onchange = e => { S.cfg.meta = +e.target.value; salvar(); topo(); };
+  document.getElementById('exp').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }));
+    a.download = nomeBackup(); document.body.appendChild(a); a.click(); a.remove();
+    toast('💾 Backup salvo na pasta Downloads.');
+  };
+  document.getElementById('imp').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    f.text().then(restaurar);
+  };
+  document.getElementById('zerar').onclick = () => {
+    if (confirm('Apagar TODO o progresso (XP, conquistas, revisões)?') && confirm('Tem certeza mesmo? Não dá para desfazer (a não ser com um backup).')) {
+      S = padrao(); salvar(); topo(); telaInicio();
+    }
+  };
+}
+
+/* ---------- pomodoro ---------- */
+const P = { fase: 'foco', resta: S.cfg.foco * 60, timer: null };
+function pomoTxt() {
+  const el = document.getElementById('pomo');
+  document.getElementById('pomoTxt').textContent = String(Math.floor(P.resta / 60)).padStart(2, '0') + ':' + String(P.resta % 60).padStart(2, '0');
+  el.className = 'pomo' + (P.timer ? ' ' + P.fase : '');
+  el.title = (P.fase === 'foco' ? 'Foco' : 'Pausa') + (P.timer ? ' rodando – clique para pausar' : ' – clique para iniciar');
+}
+function pomoZerar() { clearInterval(P.timer); P.timer = null; P.fase = 'foco'; P.resta = S.cfg.foco * 60; pomoTxt(); }
+/* conta pelo relógio (P.fim), e não por tiques: no celular, com a tela apagada, os tiques atrasam */
+function pomoTique() {
+  P.resta = Math.max(0, Math.ceil((P.fim - Date.now()) / 1000));
+  if (P.resta <= 0) {
+    som.pomo();
+    if (P.fase === 'foco') {
+      S.pomos++; salvar(); ganharXP(10);
+      P.fase = 'pausa'; P.resta = S.cfg.pausa * 60; P.fim = Date.now() + P.resta * 1000;
+      toast('🍅 <b>Foco concluído! +10 XP</b><br>Pausa de ' + S.cfg.pausa + ' min: levante, beba água, alongue. Nada de celular 😉', true);
+    } else {
+      P.fase = 'foco'; P.resta = S.cfg.foco * 60;
+      clearInterval(P.timer); P.timer = null;
+      toast('⏰ <b>Fim da pausa!</b> Clique no 🍅 quando estiver pronto(a) para o próximo bloco.');
+    }
+  }
+  pomoTxt();
+}
+document.getElementById('pomoBtn').onclick = () => {
+  if (P.timer) { clearInterval(P.timer); P.timer = null; }
+  else { P.fim = Date.now() + P.resta * 1000; P.timer = setInterval(pomoTique, 1000); if (P.fase === 'foco' && P.resta === S.cfg.foco * 60) toast('🍅 Foco de ' + S.cfg.foco + ' min começou. Uma coisa de cada vez!'); }
+  pomoTxt();
+};
+document.getElementById('pomoReset').onclick = pomoZerar;
+document.getElementById('btnInicio').onclick = () => { fecharOverlay(); telaInicio(); };
+document.getElementById('menuBtn').onclick = abrirMenu;
+
+/* ---------- camada por cima: menu e tutorial ---------- */
+const ov = document.getElementById('overlay');
+function abrirOverlay(html, teclasFn) { ov.innerHTML = html; ov.hidden = false; teclasOverlay = teclasFn || (e => { if (e.key === 'Escape') fecharOverlay(); }); }
+function fecharOverlay() { ov.hidden = true; ov.innerHTML = ''; teclasOverlay = null; }
+ov.addEventListener('click', e => { if (e.target === ov && ov.dataset.tipo === 'menu') fecharOverlay(); });
+
+function abrirMenu() {
+  const f = S.cfg.fonte;
+  ov.dataset.tipo = 'menu';
+  abrirOverlay(`<div class="folha">
+    <div class="cab"><h2>☰ Menu</h2><button class="btn sec" id="mFechar" aria-label="Fechar">✕</button></div>
+    <p style="margin:.2em 0 .4em"><b>Tamanho da letra</b></p>
+    <div class="seg"><button class="aP ${f === 'p' ? 'on' : ''}" data-f="p">A pequena</button><button class="aM ${f === 'm' ? 'on' : ''}" data-f="m">A média</button><button class="aG ${f === 'g' ? 'on' : ''}" data-f="g">A grande</button></div>
+    <div class="menulista">
+      <button class="btn sec" id="mTut">📖 Ver tutorial</button>
+      <button class="btn sec" id="mCfg">⚙️ Ajustes (pomodoro, meta diária)</button>
+      <button class="btn sec" id="mBkp">💾 Backup do progresso (PC ↔ celular)</button>
+      <button class="btn sec" id="mEst">📊 Estatísticas</button>
+      <button class="btn sec" id="mConq">🏅 Conquistas</button>
+      <button class="btn sec" id="mSom">${S.cfg.som ? '🔊 Som: ligado' : '🔇 Som: desligado'}</button>
+      ${pedidoInstalar ? '<button class="btn verde" id="mInst">📲 Instalar app</button>' : ''}
+    </div></div>`);
+  document.getElementById('mFechar').onclick = fecharOverlay;
+  ov.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.cfg.fonte = b.dataset.f; salvar(); topo(); abrirMenu(); });
+  document.getElementById('mTut').onclick = () => abrirTutorial();
+  document.getElementById('mCfg').onclick = () => { fecharOverlay(); telaAjustes(); };
+  document.getElementById('mBkp').onclick = () => { fecharOverlay(); telaAjustes(); const p = document.getElementById('secBackup'); if (p) p.scrollIntoView(); };
+  document.getElementById('mEst').onclick = () => { fecharOverlay(); telaEstatisticas(); };
+  document.getElementById('mConq').onclick = () => { fecharOverlay(); telaConquistas(); };
+  document.getElementById('mSom').onclick = () => { S.cfg.som = !S.cfg.som; salvar(); abrirMenu(); };
+  const mi = document.getElementById('mInst'); if (mi) mi.onclick = () => { fecharOverlay(); instalar(); };
+}
+
+const TUT_KEY = 'rumoaobanco_tutorial_visto';
+const TUTORIAL = [
+  ['👋', 'Bem-vindo(a) ao Rumo ao Banco!', `<p>Estudo para <b>Técnico Bancário</b> (BB e Caixa) em doses curtas: micro-aulas de 8–10 min, questões no estilo Cesgranrio e recompensas a cada passo.</p>
+    <p>São <b>10 matérias</b> do edital. A etiqueta em cada uma mostra quantas questões caíram na última prova do BB e da Caixa: comece pelas que valem mais.</p>`],
+  ['📖', 'Aula → questões', `<ul><li>Toque em <b>▶ Próxima aula</b>: cartões curtos, com exemplos, pegadinhas e um resumo no fim.</li>
+    <li>Depois vêm as <b>questões</b>. Só depois de responder aparece se acertou e o comentário de <b>cada alternativa</b>.</li>
+    <li>Dia sem vontade? <b>🐢 Só 3 questões</b>. Começar é o mais difícil.</li></ul>`],
+  ['🔁', 'Revisão e foco', `<ul><li>Errou? A questão volta em <b>🔁 Revisar erros</b> no dia seguinte e depois em 3, 7, 15 e 30 dias, até fixar.</li>
+    <li>Toque no <b>🍅</b> (no alto) para um bloco de <b>15 min de foco</b> + pausa de 5. Dá para mudar o tempo no menu ☰ > Ajustes.</li></ul>`],
+  ['⭐', 'XP, nível e sequência', `<ul><li>Cada acerto dá <b>XP</b> (e errar também dá um pouquinho: tentar conta!). Acertos seguidos dão bônus de <b>combo 🔥</b>.</li>
+    <li><b>🎯 Meta do dia</b>: bata todo dia para manter a <b>sequência de dias</b> no alto da tela.</li>
+    <li>Suba de nível e desbloqueie <b>conquistas 🏅</b>.</li></ul>`],
+  ['💾', 'Seu progresso e o backup', `<p>O progresso fica salvo <b>neste aparelho</b>. Para não perder, ou para levar do PC para o celular:</p>
+    <ul><li>Menu <b>☰ > Backup</b> > <b>Copiar código do progresso</b> (ou salvar o arquivo).</li>
+    <li>Mande para você mesmo (WhatsApp, e-mail) e, no outro aparelho, <b>Restaurar do código</b>.</li></ul>`],
+  ['📲', 'Instale no celular', `<ul><li>No Android, abra o endereço do app no <b>Chrome</b> > menu <b>⋮</b> > <b>Instalar app</b>.</li>
+    <li>O ícone vai para a tela do celular e o app funciona <b>sem internet</b>.</li>
+    <li>iPhone: Safari > Compartilhar > Adicionar à Tela de Início.</li></ul>
+    <p>Este tutorial fica no menu <b>☰ > Ver tutorial</b>. Bons estudos! 💜</p>`]
+];
+function abrirTutorial() {
+  let i = 0;
+  ov.dataset.tipo = 'tutorial';
+  const fim = () => { try { localStorage.setItem(TUT_KEY, '1'); } catch (e) {} fecharOverlay(); };
+  const ir = d => { const n = i + d; if (n < 0) return; if (n >= TUTORIAL.length) { fim(); return; } i = n; render(); };
+  function render() {
+    const [ic, tit, txt] = TUTORIAL[i], ultimo = i === TUTORIAL.length - 1;
+    abrirOverlay(`<div class="folha tut" id="tut">
+      <div class="ilus">${ic}</div><h2>${tit}</h2><div class="txt">${txt}</div>
+      <div class="bolinhas">${TUTORIAL.map((x, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="tutnav"><button class="pular" id="tPular">${ultimo ? '' : 'Pular'}</button>
+        <div class="linha"><button class="btn sec" id="tAnt" ${i ? '' : 'style="visibility:hidden"'}>← Anterior</button>
+        <button class="btn ${ultimo ? 'verde' : ''}" id="tProx">${ultimo ? 'Começar! 🚀' : 'Próximo →'}</button></div></div>
+      <div class="peq" style="margin-top:8px">${i + 1} de ${TUTORIAL.length} · deslize para os lados</div></div>`,
+      e => { if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); ir(1); } else if (e.key === 'ArrowLeft') ir(-1); else if (e.key === 'Escape') fim(); });
+    document.getElementById('tPular').onclick = fim;
+    document.getElementById('tAnt').onclick = () => ir(-1);
+    document.getElementById('tProx').onclick = () => ir(1);
+    const el = document.getElementById('tut');
+    let x0 = null;                                   // deslizar com o dedo
+    el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchend', e => {
+      if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (Math.abs(dx) > 50) ir(dx < 0 ? 1 : -1);
+    });
+  }
+  render();
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && P.timer) pomoTique(); });
+
+/* ---------- app instalável (PWA): só funciona em http/https, não em file:// ---------- */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+let pedidoInstalar = null;                 // Chrome/Android: guarda o convite para mostrar o botão "Instalar"
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); pedidoInstalar = e;
+  const b = document.getElementById('bInstalar'); if (b) b.hidden = false;
+});
+window.addEventListener('appinstalled', () => { pedidoInstalar = null; toast('📲 App instalado! Procure o ícone "Rumo ao Banco".'); });
+function instalar() {
+  if (!pedidoInstalar) return;
+  pedidoInstalar.prompt();
+  pedidoInstalar.userChoice.finally(() => { pedidoInstalar = null; const b = document.getElementById('bInstalar'); if (b) b.hidden = true; });
+}
+
+/* ---------- início ---------- */
+topo(); pomoTxt(); telaInicio();
+let tutVisto = false; try { tutVisto = !!localStorage.getItem(TUT_KEY); } catch (e) {}
+if (!tutVisto) abrirTutorial();                  // primeira abertura: mostra o tutorial uma vez
+if (S.ultimoDia && S.ultimoDia !== hoje() && S.ultimoDia !== ontem() && S.streak > 1)
+  setTimeout(() => toast('Sua sequência zerou, mas tudo bem: hoje é o dia 1 de uma nova. 💜'), 600);
+})();
