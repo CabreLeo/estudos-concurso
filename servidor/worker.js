@@ -61,11 +61,26 @@ async function enviarPush(endpoint, env, jwts) {
   } catch (e) { return 0; }
 }
 
+/* Cadernos oficiais das provas dos simulados: o app baixa por aqui porque os sites não liberam CORS.
+   Só estas URLs (não é um proxy aberto); o PDF só passa, nada é guardado. */
+const CADERNOS = {
+  caixa2024: 'https://arquivos.qconcursos.com/prova/arquivo_prova/109980/cesgranrio-2024-caixa-tecnico-bancario-novo-prova.pdf'
+};
+async function caderno(req, id) {
+  const fonte = CADERNOS[id];
+  if (!fonte) return json(req, { erro: 'prova desconhecida' }, 404);
+  const r = await fetch(fonte, { cf: { cacheTtl: 86400, cacheEverything: true } });
+  const tipo = r.headers.get('Content-Type') || '';
+  if (!r.ok || !tipo.includes('pdf')) return json(req, { erro: 'o site da prova não respondeu com o PDF', status: r.status, tipo }, 502);
+  return new Response(r.body, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'public, max-age=86400', ...cors(req) } });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
     if (req.method === 'GET' && url.pathname === '/') return json(req, { ok: true, servico: 'lembrete Rumo ao Banco' });
+    if (req.method === 'GET' && url.pathname === '/caderno') return caderno(req, url.searchParams.get('p'));
     if (req.method !== 'POST') return json(req, { erro: 'método' }, 405);
 
     const ep = await lerEndpoint(req);

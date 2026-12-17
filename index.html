@@ -13,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Rumo ao Banco">
-<link rel="stylesheet" href="estilo.css">
+<script>document.write('<link rel="stylesheet" href="estilo.css?r=' + Date.now() + '">');</script><noscript><link rel="stylesheet" href="estilo.css"></noscript>
 </head>
 <body>
 <header id="topo">
@@ -36,30 +36,13 @@
 <div id="toasts"></div>
 <canvas id="confete"></canvas>
 
-<script src="conteudo/base.js"></script>
-<script src="conteudo/portugues.js"></script>
-<script src="conteudo/matematica.js"></script>
-<script src="conteudo/bancarios.js"></script>
-<script src="conteudo/atualidades.js"></script>
-<script src="conteudo/informatica.js"></script>
-<script src="conteudo/vendas.js"></script>
-<script src="conteudo/probabilidade.js"></script>
-<script src="conteudo/ingles.js"></script>
-<script src="conteudo/etica.js"></script>
-<script src="conteudo/digitais.js"></script>
-<script src="conteudo/aulas/portugues.js"></script>
-<script src="conteudo/aulas/matematica.js"></script>
-<script src="conteudo/aulas/bancarios.js"></script>
-<script src="conteudo/aulas/atualidades.js"></script>
-<script src="conteudo/aulas/informatica.js"></script>
-<script src="conteudo/aulas/vendas.js"></script>
-<script src="conteudo/aulas/probabilidade.js"></script>
-<script src="conteudo/aulas/ingles.js"></script>
-<script src="conteudo/aulas/etica.js"></script>
-<script src="conteudo/aulas/digitais.js"></script>
-<script src="conteudo/simulados/caixa2024.js"></script>
-<script src="conteudo/simulados/bb2023.js"></script>
-<script src="versao.js"></script>
-<script src="app.js"></script>
+<!-- Scripts com ?r= único a cada abertura: depois de "Atualizar agora" o navegador não reaproveita a versão
+     antiga que estava na memória. O service worker ignora o ?r= (funciona sem internet do mesmo jeito). -->
+<script>
+(function () {
+  var r = Date.now(), lista = ["conteudo/base.js", "conteudo/portugues.js", "conteudo/matematica.js", "conteudo/bancarios.js", "conteudo/atualidades.js", "conteudo/informatica.js", "conteudo/vendas.js", "conteudo/probabilidade.js", "conteudo/ingles.js", "conteudo/etica.js", "conteudo/digitais.js", "conteudo/aulas/portugues.js", "conteudo/aulas/matematica.js", "conteudo/aulas/bancarios.js", "conteudo/aulas/atualidades.js", "conteudo/aulas/informatica.js", "conteudo/aulas/vendas.js", "conteudo/aulas/probabilidade.js", "conteudo/aulas/ingles.js", "conteudo/aulas/etica.js", "conteudo/aulas/digitais.js", "conteudo/simulados/caixa2024.js", "conteudo/simulados/bb2023.js", "versao.js", "app.js"];
+  for (var i = 0; i < lista.length; i++) document.write('<script src="' + lista[i] + '?r=' + r + '"><\/script>');
+})();
+</script>
 </body>
 </html>

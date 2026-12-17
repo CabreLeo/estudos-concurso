@@ -618,25 +618,49 @@ function telaSimulados() {
 function janelaImportar(id, depois) {
   const p = simPorId(id);
   abrirJanela({ icone: '📥', titulo: 'Importar textos-base', tipo: 'janela',
-    corpo: `<ol><li>Baixe o caderno oficial: <a href="${p.caderno}" target="_blank" rel="noopener">📄 abrir/baixar o PDF da prova</a> (ele vai para a pasta Downloads).</li>
-        <li>Escolha o arquivo baixado: <label class="btn sec" style="cursor:pointer;display:inline-flex;margin-top:6px">📂 Escolher o PDF<input type="file" id="impPdf" accept="application/pdf,.pdf"></label></li></ol>
+    corpo: (p.baixaPeloApp ? `<p>Um toque: o app baixa o caderno oficial da prova, salva uma cópia no celular e já importa os textos.</p>
+      <button class="btn verde" id="impBaixar" style="width:100%">⬇️ Baixar e importar o caderno</button>`
+      : `<p>O site da banca não deixa o app baixar o caderno sozinho, então são 2 toques:</p>
+      <p><b>1.</b> <a class="btn verde" href="${p.caderno}" target="_blank" rel="noopener" style="display:inline-flex;color:inherit;text-decoration:none">⬇️ Baixar o caderno oficial</a></p>
+      <p class="peq">Abre o PDF no site da banca. Se ele aparecer na tela em vez de baixar, toque em ⋮ (ou no ícone ⬇️) e em <b>Baixar</b>: ele vai para a pasta Downloads. Depois volte para o app.</p>
+      <p><b>2.</b> Escolha o arquivo baixado:</p>`) + `
+      <p class="peq" style="margin-top:10px">${p.baixaPeloApp ? 'Já tem o PDF no celular? ' : ''}<label class="btn sec" style="cursor:pointer;display:inline-flex;margin-top:6px">📂 Escolher o PDF<input type="file" id="impPdf" accept="application/pdf,.pdf"></label></p>
       <p id="impStatus" class="peq">O app lê só os textos-base (${Object.values(p.textos).map(t => '“' + t.titulo + '”').join(' e ')}) e guarda neste aparelho. O PDF não é guardado.</p>
       <details class="colar"><summary>Não tem o PDF? Colar os textos à mão</summary>
         ${Object.entries(p.textos).map(([k, t]) => `<p class="peq"><b>${t.titulo}</b> (página ${t.pagina} do caderno)</p><textarea class="codigo" data-colar="${k}" placeholder="Cole aqui o texto completo"></textarea>`).join('')}
         <button class="btn sec" id="impColar">Salvar textos colados</button></details>`,
     botoes: [{ txt: 'Fechar', cls: 'sec' }],
     aoAbrir: () => {
-      const stt = document.getElementById('impStatus');
-      document.getElementById('impPdf').onchange = async e => {
-        const f = e.target.files[0]; if (!f) return;
+      const stt = document.getElementById('impStatus'), btn = document.getElementById('impBaixar') || {};
+      const importar = async (f, extra = '') => {
         stt.innerHTML = '⏳ Lendo o caderno…';
+        const textos = await extrairTextos(p, f);
+        localStorage.setItem(KEY_TEXTOS(id), JSON.stringify(textos));
+        stt.innerHTML = '<span class="ok">✅ Textos-base importados!' + extra + '</span>';
+        toast('✅ Textos-base importados. Eles aparecem dentro das questões de Português e Inglês.');
+        setTimeout(() => { fecharOverlay(); if (depois) depois(); }, extra ? 2200 : 700);
+      };
+      const falha = err => { stt.innerHTML = '<span class="no">❌ ' + esc(err.message || 'Não consegui ler esse PDF.') + '</span>'; btn.disabled = false; };
+      document.getElementById('impPdf').onchange = e => { const f = e.target.files[0]; if (f) importar(f).catch(falha); };
+      btn.onclick = async () => {
+        const nome = 'Caderno ' + p.nome.replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
+        let destino = null;
+        if (window.showSaveFilePicker) {                // abre a janela "salvar como" do aparelho (precisa ser logo no toque)
+          try { destino = await window.showSaveFilePicker({ suggestedName: nome, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); }
+          catch (e) { if (e.name === 'AbortError') return; destino = null; }
+        }
+        btn.disabled = true; stt.innerHTML = '⏳ Baixando o caderno oficial…';
         try {
-          const textos = await extrairTextos(p, f);
-          localStorage.setItem(KEY_TEXTOS(id), JSON.stringify(textos));
-          stt.innerHTML = '<span class="ok">✅ Textos-base importados!</span>';
-          toast('✅ Textos-base importados. Eles aparecem dentro das questões de Português e Inglês.');
-          setTimeout(() => { fecharOverlay(); if (depois) depois(); }, 700);
-        } catch (err) { stt.innerHTML = '<span class="no">❌ ' + esc(err.message || 'Não consegui ler esse PDF.') + '</span>'; }
+          const blob = await baixarCaderno(p);
+          let extra = '';
+          if (destino) { const w = await destino.createWritable(); await w.write(blob); await w.close(); extra = ' Cópia salva onde você escolheu.'; }
+          else {
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome;
+            document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+            extra = ' Cópia salva nos Downloads do celular.';
+          }
+          await importar(blob, extra);
+        } catch (err) { falha(err); }
       };
       document.getElementById('impColar').onclick = () => {
         const textos = textosDe(id);
@@ -648,6 +672,15 @@ function janelaImportar(id, depois) {
         fecharOverlay(); if (depois) depois();
       };
     } });
+}
+async function baixarCaderno(p) {
+  let r;
+  try { r = await fetch(LEMBRETE_API + '/caderno?p=' + encodeURIComponent(p.id), { cache: 'no-store' }); }
+  catch (e) { throw new Error('Sem conexão com a internet para baixar o caderno.'); }
+  if (!r.ok) throw new Error('Não consegui baixar o caderno agora. Tente de novo mais tarde ou use “Escolher o PDF”.');
+  const blob = await r.blob();
+  if (blob.size < 50000) throw new Error('O arquivo baixado não é o caderno. Tente de novo mais tarde.');
+  return new Blob([blob], { type: 'application/pdf' });
 }
 async function extrairTextos(p, arquivo) {
   const pdfjs = await import('./lib/pdfjs/pdf.min.mjs');
@@ -696,6 +729,7 @@ async function extrairTextos(p, arquivo) {
       if (atual.t.endsWith('\u00ad')) atual.t = atual.t.slice(0, -1) + txt;
       else if (atual.t.endsWith('-') && txt.startsWith('-')) atual.t += txt.slice(1);          // hífen repetido na quebra (ex.: endereço)
       else if (/[A-Za-zÀ-ÿ]-$/.test(atual.t) && /^[a-zà-ÿ]/.test(txt)) atual.t = atual.t.slice(0, -1) + txt;   // hifenização da quebra de linha
+      else if (/:\/\/$/.test(atual.t)) atual.t += txt;                                          // https:// + resto do endereço
       else if (/\/-$/.test(atual.t) || /[A-Za-z0-9]-$/.test(atual.t) && /^[a-z0-9]/.test(txt)) atual.t += txt;       // endereço partido
       else atual.t += (atual.t ? ' ' : '') + txt;
     }
@@ -1455,14 +1489,22 @@ async function atualizarAgora(pub) {
   toast('🔄 Atualizando para a versão ' + pub.numero + '… (seu progresso fica salvo)');
   let recarregou = false;
   const recarregar = () => { if (!recarregou) { recarregou = true; location.reload(); } };
-  // 2) o service worker novo baixa a versão nova, apaga o cache antigo e assume (skipWaiting + clients.claim)
+  // 2) o service worker baixa a versão nova em segundo plano e só passa a abri-la quando recebe 'aplicar'
+  const aplicar = sw => new Promise(ok => {
+    const canal = new MessageChannel(); canal.port1.onmessage = ev => ok(ev.data || {});
+    sw.postMessage({ tipo: 'aplicar', versao: pub.numero }, [canal.port2]); setTimeout(() => ok({}), 4000);
+  });
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('controllerchange', recarregar);
     try {
       const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) await reg.update();
-      // o navegador pode já ter baixado a versão nova em segundo plano: nesse caso é só recarregar
-      if (await caches.has('rumo-ao-banco-' + pub.numero) && !(reg && (reg.installing || reg.waiting))) { recarregar(); return; }
+      if (reg) {
+        try { await reg.update(); } catch (e) {}
+        for (let i = 0; i < 28 && !recarregou; i++) {           // espera o service worker da versão nova ficar ativo (até ~14 s)
+          if (reg.waiting) reg.waiting.postMessage({ tipo: 'pular' });
+          if (reg.active && (await aplicar(reg.active)).ok) { recarregar(); return; }
+          await new Promise(r => setTimeout(r, 500));
+        }
+      }
     } catch (e) {}
   }
   // 3) plano B: se em 15 s o novo service worker não assumir, apaga só os caches do app e recarrega do site

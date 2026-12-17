@@ -20,6 +20,31 @@ const ARQUIVOS = [
   './conteudo/simulados/bb2023.js', './conteudo/simulados/img/bb2023_q41.png'
 ];
 
+/* A versão nova é baixada em segundo plano, mas o app continua abrindo a versão ESCOLHIDA (a que a pessoa usa)
+   até ela tocar em "Atualizar agora" (mensagem 'aplicar'). Assim "Agora não" vale mesmo fechando e abrindo o app. */
+const ESCOLHA = PREFIXO + 'escolha';                // cache com {versao} = versão que o app deve abrir
+const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+async function versaoEscolhida() {
+  try {
+    const r = await (await caches.open(ESCOLHA)).match('escolha');
+    if (r) { const v = (await r.json()).versao; if (await caches.has(PREFIXO + v)) return v; }
+  } catch (e) {}
+  // sem escolha gravada (1ª instalação ou vindo de uma versão antiga do app): usa a mais nova que já estava instalada
+  const velhas = (await caches.keys()).filter(k => k.startsWith(PREFIXO) && k !== ESCOLHA && k !== VERSAO).map(k => k.slice(PREFIXO.length))
+    .filter(v => /^\d+(\.\d+)*$/.test(v)).sort(cmpVer);
+  const v = velhas.length ? velhas[velhas.length - 1] : self.APP_VERSAO.numero;
+  await gravarEscolha(v);
+  return v;
+}
+async function gravarEscolha(v) {
+  await (await caches.open(ESCOLHA)).put('escolha', new Response(JSON.stringify({ versao: v }), { headers: { 'Content-Type': 'application/json' } }));
+}
+async function limparVelhas(manter) {
+  const chaves = await caches.keys();
+  await Promise.all(chaves.filter(k => k.startsWith(PREFIXO) && k !== ESCOLHA && !manter.includes(k)).map(k => caches.delete(k)));
+}
+
 /* instala a versão nova baixando tudo direto do site (cache: 'reload' ignora cópias velhas do navegador) */
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSAO)
@@ -27,11 +52,22 @@ self.addEventListener('install', e => {
     .then(() => self.skipWaiting()));
 });
 
-/* ao assumir, apaga SÓ os caches de versões antigas do app (o progresso fica no localStorage e não é tocado) */
+/* ao assumir, guarda a versão escolhida e a nova; apaga as outras (o progresso fica no localStorage e não é tocado) */
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys()
-    .then(chaves => Promise.all(chaves.filter(k => k.startsWith(PREFIXO) && k !== VERSAO).map(k => caches.delete(k))))
+  e.waitUntil(versaoEscolhida()
+    .then(v => limparVelhas([VERSAO, PREFIXO + v]))
     .then(() => self.clients.claim()));
+});
+
+/* "Atualizar agora": passa a abrir a versão nova e apaga a antiga */
+self.addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.tipo === 'pular') { self.skipWaiting(); return; }
+  if (d.tipo !== 'aplicar') return;
+  const responder = r => { if (e.ports && e.ports[0]) e.ports[0].postMessage(r); };
+  if (d.versao !== self.APP_VERSAO.numero) { responder({ ok: false, minha: self.APP_VERSAO.numero }); return; }
+  e.waitUntil(gravarEscolha(VERSAO.slice(PREFIXO.length)).then(() => limparVelhas([VERSAO]))
+    .then(() => responder({ ok: true }), () => responder({ ok: false })));
 });
 
 /* ---------- lembrete das 18h ----------
@@ -88,15 +124,15 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.searchParams.has('nc')) return;           // "Checar atualizações": sempre direto do site
-  e.respondWith(caches.open(VERSAO).then(async cache => {
+  e.respondWith(versaoEscolhida().then(v => caches.open(PREFIXO + v)).then(async cache => {
     const salvo = await cache.match(e.request, { ignoreSearch: true });
     if (salvo) return salvo;
     try {
       const r = await fetch(e.request);
-      if (r && r.ok) cache.put(e.request, r.clone());
+      if (r && r.ok) cache.put(url.origin + url.pathname, r.clone());   // guarda sem o ?r= (o app pede com ?r= único a cada abertura)
       return r;
     } catch (err) {
-      return e.request.mode === 'navigate' ? (await cache.match('./index.html')) : Response.error();
+      return e.request.mode === 'navigate' ? (await cache.match('./index.html', { ignoreSearch: true })) : Response.error();
     }
   }));
 });

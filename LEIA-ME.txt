@@ -99,7 +99,7 @@ ATUALIZAR O APP (quando houver aulas, questões ou qualquer mudança)
        "historico": acrescente NO INÍCIO da lista um item com o mesmo número, data e novidades
        (é ele que separa as novidades de cada versão para quem pula mais de uma versão de uma vez).
      O nome do cache do sw.js usa esse número automaticamente: não precisa mexer no sw.js.
-     (Só se criar um ARQUIVO NOVO: inclua o caminho dele na lista ARQUIVOS do sw.js.)
+     (Só se criar um ARQUIVO NOVO: inclua o caminho dele na lista ARQUIVOS do sw.js e, se for script, na "lista" do index.html.)
      Se a versão mudar o TUTORIAL: em app.js, troque TUT_VERSAO pelo número da versão nova
      (assim o tutorial abre mais uma vez para todo mundo depois de atualizar).
   3. Envie para o GitHub, no PowerShell:
@@ -140,4 +140,4 @@ CONTEÚDO
 
 AMPLIAR
   Questões: um arquivo por matéria na pasta "conteudo". Aulas: um arquivo por matéria em "conteudo\aulas".
-  As instruções estão no início de conteudo\base.js. Arquivo novo? Inclua também na lista do sw.js.
+  As instruções estão no início de conteudo\base.js. Arquivo novo? Inclua também na lista do sw.js e na "lista" de scripts do index.html.
