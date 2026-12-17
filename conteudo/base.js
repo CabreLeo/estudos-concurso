@@ -30,6 +30,8 @@
   Boa prática: um cartão = uma ideia; terminar com "Pegadinhas da banca" e "Resumo".
 */
 window.CONTEUDO = { materias: [] };
+window.SIMULADOS = [];          // provas reais: conteudo/simulados/<id>.js (gerados por script, com crédito à banca)
+const SIMULADOS = window.SIMULADOS;
 function materia(m) { window.CONTEUDO.materias.push(m); }
 function aula(mid, tid, min, cartoes) {
   const m = window.CONTEUDO.materias.find(x => x.id === mid);

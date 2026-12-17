@@ -207,6 +207,10 @@ function pendentesRevisao() {
     .sort((a, b) => S.q[a].box - S.q[b].box || S.q[a].due - S.q[b].due);
 }
 function proximaAula() {
+  if (S.reforco && S.reforco.fila) {                     // reforço programado num simulado: aulas dos pontos fracos primeiro
+    const k = S.reforco.fila.find(k => !S.reforco.feitas.includes(k));
+    if (k) { const [mid, tid] = k.split('.'), m = matPorId(mid), t = m && m.topicos.find(x => x.id === tid); if (t) return { m, t, reforco: true }; }
+  }
   for (const m of MATS) for (const t of m.topicos) if (!S.aulas[m.id + '.' + t.id]) return { m, t };
   return null;
 }
@@ -292,8 +296,10 @@ function telaInicio() {
     <button class="grande destaque" id="b10"><span class="t">⚡ 10 questões rápidas</span><span class="d">Mistura de matérias, ~8 min</span></button>
     <button class="grande verde" id="bRev" ${rev ? '' : 'disabled'}><span class="t">🔁 Revisar erros (${rev})</span><span class="d">${rev ? 'Questões que você errou e estão no ponto de rever' : 'Nada para revisar agora'}</span></button>
     <button class="grande" id="b3"><span class="t">🐢 Só 3 questões</span><span class="d">Para os dias sem vontade. Começar é o mais difícil.</span></button>
-    ${prox ? `<button class="grande" id="bProx"><span class="t">▶ Próxima aula</span><span class="d">${prox.m.icone} ${prox.t.titulo} · ${prox.t.min} min</span></button>` : ''}
+    ${prox ? `<button class="grande" id="bProx"><span class="t">${prox.reforco ? '🎯 Próxima aula (reforço)' : '▶ Próxima aula'}</span><span class="d">${prox.m.icone} ${prox.t.titulo} · ${prox.t.min} min</span></button>` : ''}
+    <button class="grande" id="bSim"><span class="t">📝 Simulado da prova real</span><span class="d">Questões de verdade, nota e posição no fim</span></button>
   </div>
+  ${S.reforco ? `<div class="aviso-reforco"><span>🎯 <b>Reforço ativo</b> (${S.reforco.origem}): ${S.reforco.materias.slice(0, 3).map(x => matPorId(x.m) ? matPorId(x.m).nome : x.m).join(', ')}${S.reforco.materias.length > 3 ? '…' : ''} · ${S.reforco.feitas.length}/${S.reforco.fila.length} aulas</span><button class="btn sec" id="bRefOff">Desligar</button></div>` : ''}
   <h2>Matérias do edital</h2>
   <div class="materias">
     ${MATS.map(m => { const p = progMateria(m); return `
@@ -317,6 +323,8 @@ function telaInicio() {
   if (typeof avisoLembrete === 'function' && localStorage.getItem('rumoaobanco_tutorial_visto')) avisoLembrete();
   document.getElementById('b10').onclick = () => iniciarQuiz(selecionar(10), '10 questões rápidas');
   document.getElementById('b3').onclick = () => iniciarQuiz(selecionar(3), 'Só 3 questões', { semDesculpa: true });
+  document.getElementById('bSim').onclick = telaSimulados;
+  const bro = document.getElementById('bRefOff'); if (bro) bro.onclick = () => { S.reforco = null; salvar(); toast('Reforço desligado. As sugestões voltam ao normal.'); telaInicio(); };
   if (rev) document.getElementById('bRev').onclick = () => iniciarQuiz(pendentesRevisao().slice(0, 10), 'Revisão dos erros', { revisao: true });
   if (prox) document.getElementById('bProx').onclick = () => telaAula(prox.m.id, prox.t.id);
   app.querySelectorAll('.mat').forEach(b => b.onclick = () => telaMateria(b.dataset.m));
@@ -379,6 +387,15 @@ function ordenarPrioridade(ids) {
 }
 function selecionar(n, mid) {
   const todos = Object.keys(QIDX).filter(id => !mid || QIDX[id].m.id === mid);
+  if (!mid && S.reforco && S.reforco.materias && S.reforco.materias.length) {
+    // reforço: ~60% das questões das matérias fracas do simulado (mais das piores), o resto da mistura normal
+    const nRef = Math.round(n * 0.6), ws = S.reforco.materias.map(x => ({ m: x.m, w: Math.max(5, 100 - x.pct) }));
+    const W = ws.reduce((a, x) => a + x.w, 0), out = [];
+    ws.forEach(x => { const k = Math.max(1, Math.round(nRef * x.w / W)); out.push(...ordenarPrioridade(todos.filter(id => QIDX[id].m.id === x.m)).slice(0, k)); });
+    const ref = out.slice(0, nRef);
+    for (const id of ordenarPrioridade(todos)) { if (ref.length >= n) break; if (!ref.includes(id)) ref.push(id); }
+    return embaralhar(ref);
+  }
   return embaralhar(ordenarPrioridade(todos).slice(0, n));
 }
 
@@ -426,6 +443,7 @@ function telaAula(mid, tid) {
     if (i < t.aula.length - 1) { i++; render(); return; }
     const k = m.id + '.' + t.id, primeira = !S.aulas[k];
     S.aulas[k] = { data: hoje(), seg: Math.round((Date.now() - ini) / 1000) };
+    if (S.reforco && S.reforco.fila && S.reforco.fila.includes(k) && !S.reforco.feitas.includes(k)) S.reforco.feitas.push(k);
     if (primeira) { ganharXP(20); confete(90); } else { salvar(); }
     const ids = ordenarPrioridade(t.questoes.map((q, j) => m.id + '.' + t.id + '.' + j));
     iniciarQuiz(ids, t.titulo, { voltar: mid, posAula: true });
@@ -542,6 +560,357 @@ function iniciarQuiz(ids, nome, op) {
   }
   render();
 }
+
+/* ================= SIMULADOS: provas reais (1.6) =================
+   Dados em conteudo/simulados/<id>.js (SIMULADOS.push). Durante o simulado não aparece se acertou;
+   só no fim, depois de tocar em "Finalizar". Os textos-base de terceiros (Português/Inglês) não vêm no app:
+   a pessoa importa o caderno oficial 1 vez e o app extrai esses textos no próprio aparelho (pdf.js). */
+const SIMS = window.SIMULADOS || [];
+const simPorId = id => SIMS.find(p => p.id === id);
+function simEstado(id) { S.simulados = S.simulados || {}; return S.simulados[id] = S.simulados[id] || { tentativas: [], atual: null }; }
+const KEY_TEXTOS = id => 'rumoaobanco_textos_' + id;
+const textosDe = id => { try { return JSON.parse(localStorage.getItem(KEY_TEXTOS(id)) || '{}'); } catch (e) { return {}; } };
+const pctDe = (a, b) => b ? Math.round(100 * a / b) : 0;
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const hms = s => [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map((v, i) => i ? String(v).padStart(2, '0') : v).join(':');
+const textosProntos = p => Object.keys(p.textos || {}).every(k => textosDe(p.id)[k]);
+
+function telaSimulados() {
+  marcarTela('sims', () => telaSimulados());
+  tela(`<button class="btn sec" id="voltar">← Início</button><h1>📝 Simulados: provas reais</h1>
+    <p class="peq">As questões de verdade de provas anteriores, na ordem do caderno. Durante o simulado você não vê se acertou: o resultado só aparece no fim, quando tocar em <b>Finalizar</b>. Dá para pausar e continuar depois.</p>
+    ${SIMS.map(p => {
+      const st = simEstado(p.id), nTx = Object.keys(p.textos || {}).length, ok = textosProntos(p);
+      return `<div class="painel sim-card">
+        <h2 style="margin-top:0">${p.nome}</h2>
+        <div class="peq">${p.banca} · aplicada em ${dataBR(p.data)} · ${p.questoes.length} questões · tempo oficial: ${Math.round(p.tempoMin / 60)} h (com a redação)</div>
+        <div class="sim-notas">${st.tentativas.length
+          ? '<b>Suas notas:</b> ' + st.tentativas.slice(-5).reverse().map(t => `<span class="tag nota">${dataBR(t.data)}: <b>${t.acertos}/${p.questoes.length}</b> (${pctDe(t.acertos, p.questoes.length)}%)${t.situacao ? ' · ' + t.situacao : ''}</span>`).join('')
+          : '<span class="peq">Ainda não feita.</span>'}</div>
+        ${nTx ? `<div class="sim-textos">${ok ? '✅ Textos-base de Português e Inglês prontos neste aparelho.' : '📄 Para as questões de Português e Inglês, importe os textos-base (só 1 vez).'}
+          <button class="btn sec" data-imp="${p.id}">${ok ? 'Reimportar' : '📥 Importar textos-base'}</button></div>` : ''}
+        <div class="linha" style="margin-top:10px">
+          ${st.atual ? `<button class="btn" data-cont="${p.id}">▶ Continuar (questão ${Math.min(st.atual.i + 1, p.questoes.length)}/${p.questoes.length})</button><button class="btn sec" data-novo="${p.id}">↺ Recomeçar</button>`
+                     : `<button class="btn" data-novo="${p.id}">▶ Começar simulado</button>`}
+          ${st.tentativas.length ? `<button class="btn sec" data-ult="${p.id}">📈 Último resultado</button>` : ''}</div>
+        <p class="peq credito">${p.credito}</p></div>`; }).join('')}`);
+  document.getElementById('voltar').onclick = telaInicio;
+  app.querySelectorAll('[data-imp]').forEach(b => b.onclick = () => janelaImportar(b.dataset.imp, () => telaSimulados()));
+  app.querySelectorAll('[data-cont]').forEach(b => b.onclick = () => iniciarSimulado(b.dataset.cont, false));
+  app.querySelectorAll('[data-ult]').forEach(b => b.onclick = () => { const st = simEstado(b.dataset.ult); telaResultadoSim(b.dataset.ult, st.tentativas.length - 1); });
+  app.querySelectorAll('[data-novo]').forEach(b => b.onclick = () => {
+    const id = b.dataset.novo, p = simPorId(id), st = simEstado(id);
+    const comecar = () => iniciarSimulado(id, true);
+    const checarTextos = () => {
+      if (Object.keys(p.textos || {}).length && !textosProntos(p)) abrirJanela({ icone: '📄', titulo: 'Textos-base de Português e Inglês', tipo: 'janela',
+        corpo: '<p>As questões 1 a 10 dependem de dois textos (um em português e um em inglês). Importe o caderno oficial uma vez e eles aparecem dentro das próprias questões.</p><p class="peq">Dá para importar depois também: a questão mostra um botão para isso.</p>',
+        botoes: [{ txt: 'Começar sem eles', cls: 'sec', acao: comecar }, { txt: '📥 Importar agora', cls: 'verde', acao: () => janelaImportar(id, comecar) }] });
+      else comecar();
+    };
+    if (st.atual) abrirJanela({ icone: '↺', titulo: 'Recomeçar o simulado?', corpo: '<p>As respostas do simulado em andamento serão apagadas (as notas dos simulados já finalizados continuam).</p>',
+      botoes: [{ txt: 'Cancelar', cls: 'sec' }, { txt: 'Recomeçar', cls: 'verde', acao: checarTextos }] });
+    else checarTextos();
+  });
+}
+
+/* ---------- importar os textos-base do caderno oficial (fica só no aparelho) ---------- */
+function janelaImportar(id, depois) {
+  const p = simPorId(id);
+  abrirJanela({ icone: '📥', titulo: 'Importar textos-base', tipo: 'janela',
+    corpo: `<ol><li>Baixe o caderno oficial: <a href="${p.caderno}" target="_blank" rel="noopener">📄 abrir/baixar o PDF da prova</a> (ele vai para a pasta Downloads).</li>
+        <li>Escolha o arquivo baixado: <label class="btn sec" style="cursor:pointer;display:inline-flex;margin-top:6px">📂 Escolher o PDF<input type="file" id="impPdf" accept="application/pdf,.pdf"></label></li></ol>
+      <p id="impStatus" class="peq">O app lê só os textos-base (${Object.values(p.textos).map(t => '“' + t.titulo + '”').join(' e ')}) e guarda neste aparelho. O PDF não é guardado.</p>
+      <details class="colar"><summary>Não tem o PDF? Colar os textos à mão</summary>
+        ${Object.entries(p.textos).map(([k, t]) => `<p class="peq"><b>${t.titulo}</b> (página ${t.pagina} do caderno)</p><textarea class="codigo" data-colar="${k}" placeholder="Cole aqui o texto completo"></textarea>`).join('')}
+        <button class="btn sec" id="impColar">Salvar textos colados</button></details>`,
+    botoes: [{ txt: 'Fechar', cls: 'sec' }],
+    aoAbrir: () => {
+      const stt = document.getElementById('impStatus');
+      document.getElementById('impPdf').onchange = async e => {
+        const f = e.target.files[0]; if (!f) return;
+        stt.innerHTML = '⏳ Lendo o caderno…';
+        try {
+          const textos = await extrairTextos(p, f);
+          localStorage.setItem(KEY_TEXTOS(id), JSON.stringify(textos));
+          stt.innerHTML = '<span class="ok">✅ Textos-base importados!</span>';
+          toast('✅ Textos-base importados. Eles aparecem dentro das questões de Português e Inglês.');
+          setTimeout(() => { fecharOverlay(); if (depois) depois(); }, 700);
+        } catch (err) { stt.innerHTML = '<span class="no">❌ ' + esc(err.message || 'Não consegui ler esse PDF.') + '</span>'; }
+      };
+      document.getElementById('impColar').onclick = () => {
+        const textos = textosDe(id);
+        ov.querySelectorAll('[data-colar]').forEach(ta => {
+          const v = ta.value.trim(); if (v.length > 200) textos[ta.dataset.colar] = v.split(/\n\s*\n|\n(?=\s)/).map(par => '<p>' + esc(par.replace(/\s+/g, ' ').trim()) + '</p>').join('');
+        });
+        localStorage.setItem(KEY_TEXTOS(id), JSON.stringify(textos));
+        toast(textosProntos(p) ? '✅ Textos salvos.' : 'Salvei o que foi colado. Falta pelo menos um dos textos.');
+        fecharOverlay(); if (depois) depois();
+      };
+    } });
+}
+async function extrairTextos(p, arquivo) {
+  const pdfjs = await import('./lib/pdfjs/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = 'lib/pdfjs/pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: await arquivo.arrayBuffer() }).promise;
+  const res = {};
+  for (const [k, t] of Object.entries(p.textos)) {
+    const linhas = [];
+    for (const r of t.regioes) {
+      if (r.pag > doc.numPages) throw new Error('Este PDF não parece ser o caderno desta prova.');
+      const pg = await doc.getPage(r.pag), alt = pg.getViewport({ scale: 1 }).height, tc = await pg.getTextContent();
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const x = it.transform[4], tam = Math.abs(it.transform[3]) || it.height, y = alt - it.transform[5] - tam;   // topo do texto
+        if (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1) continue;
+        if (/^\d+$/.test(it.str.trim()) && tam < 9) continue;                                          // números das linhas
+        linhas.push({ x, y: Math.round(y * 2) / 2, s: it.str, w: it.width, tam, col: r });
+      }
+    }
+    // agrupa por linha (mesma altura) e ordena: coluna/região, depois de cima para baixo, depois esquerda para direita
+    const reg = t.regioes;
+    linhas.sort((a, b) => reg.indexOf(a.col) - reg.indexOf(b.col) || a.y - b.y || a.x - b.x);
+    const ls = [];
+    for (const it of linhas) {
+      const ult = ls[ls.length - 1];
+      if (ult && ult.col === it.col && Math.abs(ult.y - it.y) < 3) {
+        const fimAnt = ult.xf, gap = it.x - fimAnt;
+        ult.t += (gap > 1.2 && !ult.t.endsWith(' ') && !it.s.startsWith(' ') ? ' ' : '') + it.s; ult.xf = it.x + it.w;
+      } else ls.push({ col: it.col, y: it.y, x: it.x, xf: it.x + it.w, t: it.s, tam: it.tam });
+    }
+    const todo = ls.map(l => l.t).join(' ');
+    if (!todo.replace(/\s+/g, ' ').includes(t.confere)) throw new Error('Este PDF não parece ser o caderno certo (' + p.nome + ').');
+    // monta parágrafos: recuo na 1ª linha = parágrafo novo; letras pequenas = fonte/referência
+    const xMin = {}; ls.forEach(l => { const c = reg.indexOf(l.col); xMin[c] = Math.min(xMin[c] ?? 1e9, l.x); });
+    const pars = []; let atual = null, titulo = true;
+    for (const l of ls) {
+      const c = reg.indexOf(l.col), recuo = l.x - xMin[c] > 6, pequena = l.tam < 9;
+      const txt = l.t.trim();
+      if (titulo) {                                     // pula o título (já aparece no cabeçalho do quadro)
+        const norm = s => s.toLowerCase().replace(/[^a-zà-ú0-9]/g, '');
+        if (norm(t.titulo).includes(norm(txt))) continue;
+        titulo = false;
+      }
+      const tipo = pequena ? 'fonte' : 'p';
+      if (!atual || (recuo && tipo === 'p') || atual.tipo !== tipo) { atual = { tipo, t: '' }; pars.push(atual); }
+      if (atual.t.endsWith('\u00ad')) atual.t = atual.t.slice(0, -1) + txt;
+      else if (atual.t.endsWith('-') && txt.startsWith('-')) atual.t += txt.slice(1);          // hífen repetido na quebra (ex.: endereço)
+      else if (/[A-Za-zÀ-ÿ]-$/.test(atual.t) && /^[a-zà-ÿ]/.test(txt)) atual.t = atual.t.slice(0, -1) + txt;   // hifenização da quebra de linha
+      else if (/\/-$/.test(atual.t) || /[A-Za-z0-9]-$/.test(atual.t) && /^[a-z0-9]/.test(txt)) atual.t += txt;       // endereço partido
+      else atual.t += (atual.t ? ' ' : '') + txt;
+    }
+    res[k] = pars.map(pp => pp.tipo === 'fonte' ? '<p class="tb-fonte">' + esc(pp.t.replace(/\u00ad/g, '')) + '</p>' : '<p>' + esc(pp.t.replace(/\u00ad/g, '')) + '</p>').join('');
+  }
+  return res;
+}
+
+/* ---------- fazendo o simulado ---------- */
+function iniciarSimulado(id, novo) {
+  const p = simPorId(id), st = simEstado(id);
+  if (novo || !st.atual) { st.atual = { resp: Array(p.questoes.length).fill(null), i: 0, seg: 0 }; salvar(); }
+  marcarAtividade();
+  const a = st.atual, total = p.questoes.length;
+  let t0 = Date.now();
+  const somar = () => { a.seg += Math.round((Date.now() - t0) / 1000); t0 = Date.now(); salvar(); };
+  const relogio = () => { const el = document.getElementById('relogio'); if (el) el.textContent = '⏱ ' + hms(a.seg + Math.round((Date.now() - t0) / 1000)); };
+  const respondidas = () => a.resp.filter(x => x !== null).length;
+  function blocoTexto(k) {
+    const t = p.textos[k], tx = textosDe(id)[k];
+    if (tx) return `<details class="texto-base" ${a.textoFechado ? '' : 'open'}><summary>📄 Texto-base: <b>${t.titulo}</b></summary><div class="tb-corpo">${tx}</div></details>`;
+    return `<div class="texto-base falta">📄 Esta questão usa o texto <b>“${t.titulo}”</b>, que ainda não foi importado neste aparelho. <button class="btn sec" id="impQ">📥 Importar textos-base</button></div>`;
+  }
+  function render() {
+    if (a.i >= total) { telaFim(); return; }
+    const q = p.questoes[a.i], disc = p.disciplinas.find(d => q.n >= d.de && q.n <= d.ate);
+    tela(`<div class="quiz sim">
+      <div class="qtopo"><button class="btn sec" id="sair">⏸ Pausar</button>
+        <span>${p.nome} · <b>${q.n}</b>/${total}</span><span id="relogio">⏱</span></div>
+      <div class="barra" style="margin-top:10px"><i style="width:${pctDe(respondidas(), total)}%"></i></div>
+      <div class="peq" style="margin-top:4px">${respondidas()} de ${total} respondidas · sem correção até o fim</div>
+      <div class="enun"><span class="origem">${disc.nome}</span>${q.texto ? blocoTexto(q.texto) : ''}<div class="sim-q">${q.q}</div></div>
+      ${q.a.map((alt, k) => `<button class="alt ${a.resp[a.i] === k ? 'marcada' : ''}" data-k="${k}"><span class="l">${LETRAS[k]}</span><span class="c">${alt}</span></button>`).join('')}
+      <div class="sim-nav"><button class="btn sec" id="ant" ${a.i ? '' : 'disabled'}>← Anterior</button>
+        <button class="btn sec" id="mapa">▦ Questões</button>
+        <button class="btn sec" id="pular">${a.i === total - 1 ? 'Ir para o fim →' : 'Pular →'}</button></div>
+      <p class="peq credito">${p.credito}</p></div>`);
+    relogio(); timerTela = setInterval(relogio, 1000);
+    document.getElementById('sair').onclick = () => { somar(); toast('⏸ Simulado pausado. Continue em 📝 Simulados quando quiser.'); telaSimulados(); };
+    document.getElementById('ant').onclick = () => { a.i--; somar(); render(); };
+    document.getElementById('pular').onclick = () => { a.i++; somar(); render(); };
+    document.getElementById('mapa').onclick = mapa;
+    const iq = document.getElementById('impQ'); if (iq) iq.onclick = () => janelaImportar(id, render);
+    const det = app.querySelector('details.texto-base'); if (det) det.ontoggle = () => { a.textoFechado = !det.open; };
+    app.querySelectorAll('.alt').forEach(b => b.onclick = () => {
+      const k = +b.dataset.k;
+      a.resp[a.i] = k; somar();
+      app.querySelectorAll('.alt').forEach(x => x.classList.toggle('marcada', x === b));
+      setTimeout(() => { if (app.querySelector('.sim')) { a.i++; render(); } }, 260);      // responde e já passa para a próxima
+    });
+    teclas = e => {
+      const pos = 'ABCDE'.indexOf(e.key.toUpperCase());
+      if (e.key.length === 1 && pos >= 0) { const b = app.querySelectorAll('.alt')[pos]; if (b) b.click(); }
+      else if (e.key === 'ArrowRight') document.getElementById('pular').click();
+      else if (e.key === 'ArrowLeft' && a.i) document.getElementById('ant').click();
+    };
+  }
+  function mapa() {
+    abrirJanela({ icone: '▦', titulo: 'Questões do simulado', tipo: 'janela',
+      corpo: `<p class="peq">Toque num número para ir até a questão. Verde = respondida; com contorno = a atual.</p>
+        ${p.disciplinas.map(d => `<div class="mapa-disc"><div class="peq"><b>${d.nome}</b></div><div class="mapa">${
+          Array.from({ length: d.ate - d.de + 1 }, (x, j) => d.de + j).map(n => `<button class="mq ${a.resp[n - 1] !== null ? 'feita' : ''} ${n - 1 === a.i ? 'atual' : ''}" data-ir="${n - 1}">${n}</button>`).join('')}</div></div>`).join('')}
+        <p>${respondidas()} de ${total} respondidas.</p>`,
+      botoes: [{ txt: 'Fechar', cls: 'sec' }, { txt: '✅ Ir para o fim / finalizar', cls: 'verde', acao: () => { a.i = total; somar(); render(); } }],
+      aoAbrir: () => ov.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => { a.i = +b.dataset.ir; fecharOverlay(); somar(); render(); }) });
+  }
+  function telaFim() {
+    const branco = a.resp.map((x, i) => x === null ? i + 1 : null).filter(Boolean);
+    tela(`<div class="painel resultado">
+      <h1>🏁 Fim do caderno</h1>
+      <p>Você respondeu <b>${total - branco.length}</b> de ${total} questões.</p>
+      ${branco.length ? `<p class="aviso-txt">Em branco (${branco.length}): ${branco.map(n => `<button class="mq" data-ir="${n - 1}">${n}</button>`).join(' ')}</p><p class="peq">Questão em branco conta como errada.</p>` : '<p class="ok">Nenhuma em branco. 👏</p>'}
+      <div class="linha" style="justify-content:center;margin-top:12px">
+        <button class="btn sec" id="voltarQ">← Voltar às questões</button>
+        <button class="btn verde" id="finalizar">✅ Finalizar simulado</button></div>
+      <p class="peq">O resultado só aparece depois de finalizar. Até lá, dá para revisar e trocar respostas.</p></div>`);
+    document.getElementById('voltarQ').onclick = () => { a.i = total - 1; render(); };
+    app.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => { a.i = +b.dataset.ir; render(); });
+    document.getElementById('finalizar').onclick = () => {
+      somar();
+      const r = corrigirSim(p, a.resp), sit = situacaoSim(p, r, poloSim(p));
+      st.tentativas.push({ data: hoje(), acertos: r.acertos, situacao: sit.curta, respostas: a.resp.slice(), seg: a.seg });
+      st.atual = null;
+      ganharXP(30 + r.acertos);                                       // terminar um simulado vale XP
+      salvar();
+      telaResultadoSim(id, st.tentativas.length - 1, true);
+    };
+  }
+  render();
+}
+
+/* ---------- correção, situação e posição ---------- */
+function corrigirSim(p, resp) {
+  const disc = p.disciplinas.map(d => ({ d: d.d, nome: d.nome, de: d.de, ate: d.ate, ac: 0, tot: d.ate - d.de + 1 }));
+  const blocos = p.blocos.map(b => ({ nome: b.nome, de: b.de, ate: b.ate, ac: 0, tot: b.ate - b.de + 1 }));
+  let acertos = 0;
+  p.questoes.forEach((q, i) => {
+    if (resp[i] !== q.c) return;
+    acertos++;
+    disc.find(d => q.n >= d.de && q.n <= d.ate).ac++;
+    blocos.find(b => q.n >= b.de && q.n <= b.ate).ac++;
+  });
+  const elim = acertos < p.questoes.length / 2 || blocos.some(b => b.ac < b.tot / 2);
+  return { acertos, disc, blocos, elim };
+}
+function poloSim(p) { const i = (S.cfg.simPolo || {})[p.id]; return Number.isInteger(i) && p.classificacao.polos[i] ? i : -1; }
+function situacaoSim(p, r, iPolo) {
+  const c = p.classificacao, x = r.acertos;
+  const mediana = arr => { const s = arr.filter(v => v != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const polo = iPolo >= 0 ? c.polos[iPolo] : null;
+  const cv = polo ? polo.cv : mediana(c.polos.map(q => q.cv)), cr = polo ? polo.cr : mediana(c.polos.map(q => q.cr));
+  const hist = polo ? polo.h : c.nacional;
+  const acima = Object.entries(hist).reduce((s, [nota, n]) => s + (+nota > x ? n : 0), 0);
+  const empate = hist[String(x)] || 0, totalLista = Object.values(hist).reduce((s, n) => s + n, 0);
+  const minLista = Math.min(...Object.keys(hist).map(Number));
+  let curta, txt, cls;
+  if (r.elim) { curta = 'eliminado'; cls = 'no'; txt = 'Eliminado(a) pela regra dos 50% (no total ou em um dos blocos).'; }
+  else if (cv != null && x >= cv) { curta = 'aprovado'; cls = 'ok'; txt = 'Aprovado(a) dentro das vagas.'; }
+  else if (cr != null && x >= cr) { curta = 'lista de espera'; cls = 'aviso-txt'; txt = 'Lista de espera (cadastro reserva).'; }
+  else { curta = 'reprovado'; cls = 'no'; txt = 'Reprovado(a): abaixo da nota de corte da lista.'; }
+  const emp = empate ? ` (empatado com ${empate} ${empate === 1 ? 'pessoa que também fez' : 'pessoas que também fizeram'} ${x} pontos; o desempate usa idade 60+, depois Específicos e Bancários)` : '';
+  let posicao = x >= minLista ? `${acima + 1}º de ${totalLista} classificados${emp}`
+                              : `abaixo da última nota da lista (${minLista} pontos): ficaria fora dos ${totalLista} classificados`;
+  if (r.elim) posicao = 'sem posição, porque eliminados não entram na lista. Só como referência: ' + (x >= minLista ? `com ${x} pontos e sem a eliminação, seria o ${acima + 1}º de ${totalLista}` : `${x} pontos ficariam abaixo da última nota da lista (${minLista})`);
+  return { curta, txt, cls, cv, cr, posicao, onde: polo ? polo.polo + ' (' + polo.uf + ')' : 'Brasil (mediana dos polos)' };
+}
+
+function telaResultadoSim(id, idx, novo) {
+  marcarTela('simres', () => telaResultadoSim(id, idx));
+  const p = simPorId(id), st = simEstado(id), tent = st.tentativas[idx];
+  if (!tent) { telaSimulados(); return; }
+  const r = corrigirSim(p, tent.respostas), iPolo = poloSim(p), sit = situacaoSim(p, r, iPolo), total = p.questoes.length;
+  const nac = situacaoSim(p, r, -1);
+  if (novo && sit.curta === 'aprovado') confete(160);
+  tela(`<button class="btn sec" id="voltar">← Simulados</button>
+    <div class="painel resultado">
+      <div class="peq">${p.nome} · ${dataBR(tent.data)} · tempo ${hms(tent.seg || 0)}</div>
+      <div class="grandao">${tent.acertos}/${total}</div>
+      <h2 style="margin-top:0">${tent.acertos} pontos (${pctDe(tent.acertos, total)}%)</h2>
+      <div class="sim-blocos">${r.blocos.map(b => `<span class="tag ${b.ac >= b.tot / 2 ? '' : 'ruim'}">${b.nome}: <b>${b.ac}/${b.tot}</b> ${b.ac >= b.tot / 2 ? '✓' : '✗ abaixo de 50%'}</span>`).join('')}</div>
+    </div>
+    <div class="painel">
+      <h3 style="margin-top:0">Como você teria ficado</h3>
+      <p class="linha">Polo: <select id="polo"><option value="-1">Brasil (mediana dos polos)</option>${p.classificacao.polos.map((q, i) => `<option value="${i}" ${i === iPolo ? 'selected' : ''}>${q.uf} – ${q.polo}</option>`).join('')}</select></p>
+      <p class="sit ${sit.cls}">${sit.curta === 'aprovado' ? '🎉 ' : sit.curta === 'lista de espera' ? '⏳ ' : '📌 '}${sit.txt}</p>
+      <p>Nota de corte em ${sit.onde}: <b>${sit.cv ?? '–'}</b> pontos para as vagas e <b>${sit.cr ?? '–'}</b> para o cadastro reserva (ampla concorrência).</p>
+      <p>Posição ${iPolo >= 0 ? 'no polo' : 'no Brasil'}: <b>${sit.posicao}</b>.</p>
+      ${iPolo >= 0 ? `<p class="peq">No Brasil todo: ${nac.posicao}.</p>` : ''}
+      <p class="peq">${p.regras} Posições calculadas com as notas dos ${p.classificacao.total} classificados (vagas + cadastro reserva) do resultado final oficial, sem o RS (prova separada). Cotas (PcD e negros) têm listas próprias com cortes menores.</p>
+    </div>
+    <div class="linha" style="justify-content:center;margin-top:12px">
+      <button class="btn" id="det">📊 Detalhes</button>
+      <button class="btn verde" id="ref">🎯 Programar reforço</button></div>
+    <div class="linha" style="justify-content:center;margin-top:10px"><button class="btn sec" id="ini">🏠 Início</button></div>`);
+  document.getElementById('voltar').onclick = telaSimulados;
+  document.getElementById('ini').onclick = telaInicio;
+  document.getElementById('det').onclick = () => telaDetalhesSim(id, idx);
+  document.getElementById('ref').onclick = () => programarReforco(id, idx);
+  document.getElementById('polo').onchange = e => {
+    S.cfg.simPolo = Object.assign({}, S.cfg.simPolo, { [id]: +e.target.value });
+    tent.situacao = situacaoSim(p, r, +e.target.value).curta; salvar(); telaResultadoSim(id, idx);
+  };
+}
+
+function telaDetalhesSim(id, idx) {
+  marcarTela('simdet', () => telaDetalhesSim(id, idx));
+  const p = simPorId(id), tent = simEstado(id).tentativas[idx], r = corrigirSim(p, tent.respostas);
+  tela(`<button class="btn sec" id="voltar">← Resultado</button><h1>📊 Detalhes por matéria</h1>
+    <div class="painel">${r.disc.map(d => `<div class="det-linha"><div class="linha" style="justify-content:space-between"><span>${d.nome}</span>
+        <span><span class="ok">${d.ac} ✓</span> · <span class="no">${d.tot - d.ac} ✗</span> · ${pctDe(d.ac, d.tot)}%</span></div>
+        <div class="barra" style="height:8px"><i style="width:${pctDe(d.ac, d.tot)}%"></i></div></div>`).join('')}</div>
+    <h2>Questão a questão</h2>
+    <p class="peq">Toque numa questão para ver o enunciado, a sua resposta e a correta.</p>
+    <div class="painel det-grade">${p.questoes.map((q, i) => { const sua = tent.respostas[i], ok = sua === q.c;
+      return `<button class="dq ${ok ? 'certa' : 'errada'}" data-q="${i}"><b>${q.n}</b><span>${sua === null ? '–' : LETRAS[sua]}${ok ? ' ✓' : ' → ' + LETRAS[q.c]}</span></button>`; }).join('')}</div>`);
+  document.getElementById('voltar').onclick = () => telaResultadoSim(id, idx);
+  app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.q, q = p.questoes[i], sua = tent.respostas[i], tx = q.texto && textosDe(id)[q.texto];
+    abrirJanela({ icone: sua === q.c ? '✅' : '❌', titulo: 'Questão ' + q.n, tipo: 'janela',
+      corpo: `${tx ? `<details class="texto-base"><summary>📄 Texto-base: <b>${p.textos[q.texto].titulo}</b></summary><div class="tb-corpo">${tx}</div></details>` : ''}
+        <div class="sim-q">${q.q}</div>
+        ${q.a.map((alt, k) => `<div class="alt ${k === q.c ? 'certa' : ''} ${k === sua && sua !== q.c ? 'errada' : ''}"><span class="l">${LETRAS[k]}</span><span class="c">${alt}</span></div>`).join('')}
+        <p class="peq">${sua === null ? 'Você deixou em branco.' : sua === q.c ? 'Você acertou.' : 'Você marcou ' + LETRAS[sua] + '; a correta é ' + LETRAS[q.c] + '.'} Gabarito oficial da banca.</p>`,
+      botoes: [{ txt: 'Fechar', cls: 'sec' }] });
+  });
+}
+
+/* ---------- programar reforço: próximas aulas e questões focadas nos pontos fracos ---------- */
+function programarReforco(id, idx) {
+  const p = simPorId(id), tent = simEstado(id).tentativas[idx];
+  const mats = {}, tops = {};
+  p.questoes.forEach((q, i) => {
+    const ok = tent.respostas[i] === q.c;
+    const m = mats[q.m] = mats[q.m] || { m: q.m, ac: 0, tot: 0 }; m.tot++; if (ok) m.ac++;
+    if (q.t) { const k = q.m + '.' + q.t, t = tops[k] = tops[k] || { k, m: q.m, ac: 0, tot: 0 }; t.tot++; if (ok) t.ac++; }
+  });
+  const fracas = Object.values(mats).filter(m => m.ac < m.tot && matPorId(m.m)).map(m => Object.assign(m, { pct: pctDe(m.ac, m.tot) })).sort((a, b) => a.pct - b.pct);
+  if (!fracas.length) { toast('🎉 Você acertou tudo: não há o que reforçar!', true); return; }
+  const fila = [];
+  for (const m of fracas) {
+    const tm = Object.values(tops).filter(t => t.m === m.m && t.ac < t.tot).sort((a, b) => pctDe(a.ac, a.tot) - pctDe(b.ac, b.tot)).map(t => t.k);
+    const todos = matPorId(m.m).topicos.map(t => m.m + '.' + t.id);
+    (tm.length ? tm : todos).forEach(k => { if (!fila.includes(k) && QIDX_TOPICO(k)) fila.push(k); });
+  }
+  S.reforco = { origem: p.nome, data: Date.now(), materias: fracas.map(m => ({ m: m.m, pct: m.pct })), fila, feitas: [] };
+  salvar();
+  const nomes = fracas.slice(0, 4).map(m => matPorId(m.m).nome + ' (' + m.pct + '%)').join(', ');
+  abrirJanela({ icone: '🎯', titulo: 'Reforço programado', tipo: 'janela',
+    corpo: `<p>Com base neste simulado, o foco vai para: <b>${nomes}</b>${fracas.length > 4 ? ' e mais ' + (fracas.length - 4) : ''}.</p>
+      <ul><li><b>Próxima aula</b> (tela inicial): vai sugerir, em ordem, as aulas desses assuntos, da menor nota para a maior (${fila.length} aulas).</li>
+        <li><b>10 questões rápidas</b>: cerca de 6 em cada 10 serão dessas matérias, mais das que você foi pior.</li></ul>
+      <p class="peq">Dá para desligar o reforço no aviso da tela inicial. Fazer outro simulado e programar de novo atualiza o foco.</p>`,
+    botoes: [{ txt: 'Ok', cls: 'sec' }, { txt: '▶ Começar a 1ª aula', cls: 'verde', acao: () => { const pa = proximaAula(); if (pa) telaAula(pa.m.id, pa.t.id); } }] });
+}
+const QIDX_TOPICO = k => { const [mid, tid] = k.split('.'); const m = matPorId(mid); return m && m.topicos.find(t => t.id === tid); };
+
 
 /* ---------- conquistas, estatísticas, ajustes ---------- */
 /* ---------- Meu perfil: tudo o que o topo mostra, em detalhes ---------- */
@@ -848,6 +1217,7 @@ function abrirMenu() {
     <div class="seg"><button class="aP ${f === 'p' ? 'on' : ''}" data-f="p">A pequena</button><button class="aM ${f === 'm' ? 'on' : ''}" data-f="m">A média</button><button class="aG ${f === 'g' ? 'on' : ''}" data-f="g">A grande</button></div>
     <div class="menulista">
       <button class="btn sec" id="mPerfil">👤 Meu perfil (nível, XP, sequência, meta)</button>
+      <button class="btn sec" id="mSim">📝 Simulados (provas reais)</button>
       <button class="btn sec" id="mFoco">🍅 Foco (pomodoro): tempos e como funciona</button>
       <button class="btn sec" id="mTut">📖 Ver tutorial</button>
       <button class="btn sec" id="mCfg">⚙️ Ajustes (pomodoro, meta diária)</button>
@@ -871,6 +1241,7 @@ function abrirMenu() {
   document.getElementById('mTut').onclick = () => abrirTutorial();
   document.getElementById('mPerfil').onclick = () => { fecharOverlay(); telaPerfil(); };
   document.getElementById('mFoco').onclick = () => abrirPainelFoco();
+  document.getElementById('mSim').onclick = () => { fecharOverlay(); telaSimulados(); };
   document.getElementById('mCfg').onclick = () => { fecharOverlay(); telaAjustes(); };
   document.getElementById('mBkp').onclick = () => { fecharOverlay(); telaAjustes(); const p = document.getElementById('secBackup'); if (p) p.scrollIntoView(); };
   document.getElementById('mEst').onclick = () => { fecharOverlay(); telaEstatisticas(); };
@@ -886,7 +1257,7 @@ function abrirMenu() {
 }
 
 const TUT_KEY = 'rumoaobanco_tutorial_visto';
-const TUT_VERSAO = '1.5';     // aumente (= número da versão do app) quando o tutorial mudar: ele reabre 1 vez para todos
+const TUT_VERSAO = '1.6';     // aumente (= número da versão do app) quando o tutorial mudar: ele reabre 1 vez para todos
 const TUTORIAL = [
   ['👋', 'Bem-vindo(a) ao Rumo ao Banco!', `<p>Aqui você estuda para <b>Técnico Bancário</b> (BB e Caixa) em doses curtas: micro-aulas, questões no estilo da Cesgranrio e recompensas a cada passo.</p>
     <p>Este tutorial mostra <b>onde tocar</b> para cada coisa e o que significa cada ícone. Leva 1 minuto.</p>
@@ -902,7 +1273,8 @@ const TUTORIAL = [
     <li><span class="ic-demo">⚡</span> <b>10 questões rápidas</b>: mistura de matérias. Vêm primeiro as que você nunca fez, depois as que errou e por último as que acertou (para revisar). As que você acabou de responder ficam para depois.</li>
     <li><span class="ic-demo">🔁</span> <b>Revisar erros</b>: as questões que você errou voltam aqui depois de 1, 3, 7, 15 e 30 dias.</li>
     <li><span class="ic-demo">🐢</span> <b>Só 3 questões</b>: para os dias sem vontade. Começar é o mais difícil.</li>
-    <li><span class="ic-demo">▶</span> <b>Próxima aula</b>: continua de onde você parou.</li>
+    <li><span class="ic-demo">▶</span> <b>Próxima aula</b>: continua de onde você parou (com reforço programado, vira <span class="ic-demo">🎯</span> e sugere os seus pontos fracos).</li>
+    <li><span class="ic-demo">📝</span> <b>Simulado da prova real</b>: as questões de verdade de uma prova anterior, sem correção até você tocar em Finalizar. No fim: nota, posição, detalhes por matéria e o botão de programar reforço.</li>
     <li><b>Matérias</b>: toque numa matéria para ver os tópicos; em cada um há <span class="ic-demo">📖 Aula</span> e <span class="ic-demo">✍️ Questões</span>. A barra mostra o quanto você já domina.</li></ul>`],
   ['✍️', 'Aulas e questões', `<ul class="lista-ic">
     <li><b>Na aula:</b> toque em <span class="ic-demo">Próximo →</span> (ou deslize) para passar os cartões. No meio há uma <b>checagem rápida</b>.</li>
@@ -922,6 +1294,7 @@ const TUTORIAL = [
     <tr><td>ver minhas medalhas</td><td>☰ > <b>Conquistas</b></td></tr>
     <tr><td>ligar/desligar o lembrete das 18h</td><td>☰ > <b>Lembrete das 18h</b></td></tr>
     <tr><td>atualizar o app</td><td>☰ > <b>Checar atualizações</b></td></tr>
+    <tr><td>fazer um simulado da prova real</td><td>tela inicial > <b>📝 Simulado</b>, ou ☰ > <b>Simulados</b></td></tr>
     <tr><td>rever este tutorial</td><td>☰ > <b>Ver tutorial</b></td></tr></table>`],
   ['⭐', 'Como ganhar XP', `<table class="t tut-tab">
     <tr><td>Acertar uma questão</td><td><b>+10</b> (a partir do 3º acerto seguido, <b>+5</b> de combo)</td></tr>

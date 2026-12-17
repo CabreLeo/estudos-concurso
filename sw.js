@@ -15,7 +15,8 @@ const ARQUIVOS = [
   './conteudo/aulas/portugues.js', './conteudo/aulas/matematica.js', './conteudo/aulas/bancarios.js',
   './conteudo/aulas/atualidades.js', './conteudo/aulas/informatica.js', './conteudo/aulas/vendas.js',
   './conteudo/aulas/probabilidade.js', './conteudo/aulas/ingles.js', './conteudo/aulas/etica.js',
-  './conteudo/aulas/digitais.js'
+  './conteudo/aulas/digitais.js',
+  './conteudo/simulados/caixa2024.js'
 ];
 
 /* instala a versão nova baixando tudo direto do site (cache: 'reload' ignora cópias velhas do navegador) */

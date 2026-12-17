@@ -1,0 +1,19 @@
+FERRAMENTAS PARA MONTAR UM SIMULADO DE PROVA REAL (rodam no PC; precisam de: py -3.10 -m pip install pymupdf)
+
+Arquivos de entrada (baixe numa pasta qualquer; nada disso vai para o site):
+  - caderno de questões em PDF (o mesmo "gabarito"/tipo do gabarito usado)
+  - gabarito em PDF
+  - resultado final com a classificação (PDF do Diário Oficial), para posição e notas de corte
+
+Passos (exemplo da Caixa 2024):
+  1. py -3.10 extrair_pdf.py gabarito.pdf gabarito.txt
+  2. py -3.10 -X utf8 ler_caderno.py caderno.pdf saida/caixa2024_q.json gabarito.txt
+     (gera as questões; textos-base de terceiros NÃO são copiados, só referência e posição na página)
+  3. py -3.10 extrair_pdf.py resultado.pdf resultado.txt
+     py -3.10 -X utf8 parse_resultado.py resultado.txt saida/caixa2024_classificacao.json
+     (só estatísticas anônimas: notas por polo; nomes e inscrições não são gravados)
+  4. Ajuste em montar_prova.py: matérias por faixa de questões, tópicos do app, correções de formatação
+     (tabelas, quadros "Dado"), título/fonte/página dos textos-base, regras do edital.
+  5. py -3.10 -X utf8 montar_prova.py saida ../../conteudo/simulados/caixa2024.js
+  6. Inclua o .js no index.html e na lista ARQUIVOS do sw.js; suba a versão no versao.js.
+Cada prova tem formato próprio: confira as questões geradas (alternativas, tabelas, figuras) antes de publicar.
