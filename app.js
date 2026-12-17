@@ -585,7 +585,8 @@ function telaSimulados() {
         <h2 style="margin-top:0">${p.nome}</h2>
         <div class="peq">${p.banca} · aplicada em ${dataBR(p.data)} · ${p.questoes.length} questões · tempo oficial: ${Math.round(p.tempoMin / 60)} h (com a redação)</div>
         <div class="sim-notas">${st.tentativas.length
-          ? '<b>Suas notas:</b> ' + st.tentativas.slice(-5).reverse().map(t => `<span class="tag nota">${dataBR(t.data)}: <b>${t.acertos}/${p.questoes.length}</b> (${pctDe(t.acertos, p.questoes.length)}%)${t.situacao ? ' · ' + t.situacao : ''}</span>`).join('')
+          ? '<b>Suas notas:</b> ' + st.tentativas.slice(-5).reverse().map(t => { const r = corrigirSim(p, t.respostas), sit = situacaoSim(p, r, poloSim(p)).curta;   // sempre recalculado com o gabarito atual
+              return `<span class="tag nota">${dataBR(t.data)}: <b>${r.acertos}/${p.questoes.length}</b> (${pctDe(r.acertos, p.questoes.length)}%) · ${sit}</span>`; }).join('')
           : '<span class="peq">Ainda não feita.</span>'}</div>
         ${nTx ? `<div class="sim-textos">${ok ? '✅ Textos-base de Português e Inglês prontos neste aparelho.' : '📄 Para as questões de Português e Inglês, importe os textos-base (só 1 vez).'}
           <button class="btn sec" data-imp="${p.id}">${ok ? 'Reimportar' : '📥 Importar textos-base'}</button></div>` : ''}
@@ -826,6 +827,7 @@ function telaResultadoSim(id, idx, novo) {
   marcarTela('simres', () => telaResultadoSim(id, idx));
   const p = simPorId(id), st = simEstado(id), tent = st.tentativas[idx];
   if (!tent) { telaSimulados(); return; }
+  tent.acertos = corrigirSim(p, tent.respostas).acertos;            // recalcula (gabarito pode ter sido corrigido numa atualização)
   const r = corrigirSim(p, tent.respostas), iPolo = poloSim(p), sit = situacaoSim(p, r, iPolo), total = p.questoes.length;
   const nac = situacaoSim(p, r, -1);
   if (novo && sit.curta === 'aprovado') confete(160);
