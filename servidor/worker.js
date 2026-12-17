@@ -62,17 +62,23 @@ async function enviarPush(endpoint, env, jwts) {
 }
 
 /* Cadernos oficiais das provas dos simulados: o app baixa por aqui porque os sites não liberam CORS.
-   Só estas URLs (não é um proxy aberto); o PDF só passa, nada é guardado. */
+   1º procura uma cópia guardada no KV (chave "caderno:<id>": usada quando o site da banca bloqueia servidores,
+   ex.: Cesgranrio/BB 2023 – cópia oficial baixada do site da banca); senão busca só nas URLs desta lista. */
 const CADERNOS = {
   caixa2024: 'https://arquivos.qconcursos.com/prova/arquivo_prova/109980/cesgranrio-2024-caixa-tecnico-bancario-novo-prova.pdf'
 };
-async function caderno(req, id) {
+async function caderno(req, env, id) {
+  const pdf = { 'Content-Type': 'application/pdf', 'Cache-Control': 'public, max-age=86400', ...cors(req) };
+  if (/^[a-z0-9]+$/.test(id || '')) {
+    const guardado = await env.INSCRICOES.get('caderno:' + id, { type: 'arrayBuffer', cacheTtl: 86400 });
+    if (guardado) return new Response(guardado, { headers: pdf });
+  }
   const fonte = CADERNOS[id];
   if (!fonte) return json(req, { erro: 'prova desconhecida' }, 404);
   const r = await fetch(fonte, { cf: { cacheTtl: 86400, cacheEverything: true } });
   const tipo = r.headers.get('Content-Type') || '';
   if (!r.ok || !tipo.includes('pdf')) return json(req, { erro: 'o site da prova não respondeu com o PDF', status: r.status, tipo }, 502);
-  return new Response(r.body, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'public, max-age=86400', ...cors(req) } });
+  return new Response(r.body, { headers: pdf });
 }
 
 export default {
@@ -80,7 +86,7 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
     if (req.method === 'GET' && url.pathname === '/') return json(req, { ok: true, servico: 'lembrete Rumo ao Banco' });
-    if (req.method === 'GET' && url.pathname === '/caderno') return caderno(req, url.searchParams.get('p'));
+    if (req.method === 'GET' && url.pathname === '/caderno') return caderno(req, env, url.searchParams.get('p'));
     if (req.method !== 'POST') return json(req, { erro: 'método' }, 405);
 
     const ep = await lerEndpoint(req);
