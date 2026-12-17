@@ -16,7 +16,8 @@ const ARQUIVOS = [
   './conteudo/aulas/atualidades.js', './conteudo/aulas/informatica.js', './conteudo/aulas/vendas.js',
   './conteudo/aulas/probabilidade.js', './conteudo/aulas/ingles.js', './conteudo/aulas/etica.js',
   './conteudo/aulas/digitais.js',
-  './conteudo/simulados/caixa2024.js'
+  './conteudo/simulados/caixa2024.js',
+  './conteudo/simulados/bb2023.js', './conteudo/simulados/img/bb2023_q41.png'
 ];
 
 /* instala a versão nova baixando tudo direto do site (cache: 'reload' ignora cópias velhas do navegador) */

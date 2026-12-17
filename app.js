@@ -586,7 +586,7 @@ function telaSimulados() {
         <div class="peq">${p.banca} · aplicada em ${dataBR(p.data)} · ${p.questoes.length} questões · tempo oficial: ${Math.round(p.tempoMin / 60)} h (com a redação)</div>
         <div class="sim-notas">${st.tentativas.length
           ? '<b>Suas notas:</b> ' + st.tentativas.slice(-5).reverse().map(t => { const r = corrigirSim(p, t.respostas), sit = situacaoSim(p, r, poloSim(p)).curta;   // sempre recalculado com o gabarito atual
-              return `<span class="tag nota">${dataBR(t.data)}: <b>${r.acertos}/${p.questoes.length}</b> (${pctDe(r.acertos, p.questoes.length)}%) · ${sit}</span>`; }).join('')
+              return `<span class="tag nota">${dataBR(t.data)}: <b>${r.acertos}/${p.questoes.length}</b>${r.pontosTot !== p.questoes.length ? ' · ' + fmtPts(r.pontos) + ' pts' : ''} (${pctDe(r.pontos, r.pontosTot)}%) · ${sit}</span>`; }).join('')
           : '<span class="peq">Ainda não feita.</span>'}</div>
         ${nTx ? `<div class="sim-textos">${ok ? '✅ Textos-base de Português e Inglês prontos neste aparelho.' : '📄 Para as questões de Português e Inglês, importe os textos-base (só 1 vez).'}
           <button class="btn sec" data-imp="${p.id}">${ok ? 'Reimportar' : '📥 Importar textos-base'}</button></div>` : ''}
@@ -788,22 +788,28 @@ function iniciarSimulado(id, novo) {
 }
 
 /* ---------- correção, situação e posição ---------- */
+const fmtPts = v => (Math.round(v * 100) / 100).toString().replace('.', ',');
 function corrigirSim(p, resp) {
-  const disc = p.disciplinas.map(d => ({ d: d.d, nome: d.nome, de: d.de, ate: d.ate, ac: 0, tot: d.ate - d.de + 1 }));
-  const blocos = p.blocos.map(b => ({ nome: b.nome, de: b.de, ate: b.ate, ac: 0, tot: b.ate - b.de + 1 }));
-  let acertos = 0;
+  const w = q => q.p || 1;                                          // peso da questão (BB: 1,5 ou 1,0; Caixa: 1)
+  const disc = p.disciplinas.map(d => ({ d: d.d, nome: d.nome, de: d.de, ate: d.ate, ac: 0, tot: d.ate - d.de + 1, pts: 0, ptsTot: 0 }));
+  const blocos = p.blocos.map(b => ({ nome: b.nome, de: b.de, ate: b.ate, ac: 0, tot: b.ate - b.de + 1, pts: 0, ptsTot: 0 }));
+  let acertos = 0, pontos = 0, pontosTot = 0;
   p.questoes.forEach((q, i) => {
+    const d = disc.find(x => q.n >= x.de && q.n <= x.ate), b = blocos.find(x => q.n >= x.de && q.n <= x.ate);
+    pontosTot += w(q); d.ptsTot += w(q); b.ptsTot += w(q);
     if (resp[i] !== q.c) return;
-    acertos++;
-    disc.find(d => q.n >= d.de && q.n <= d.ate).ac++;
-    blocos.find(b => q.n >= b.de && q.n <= b.ate).ac++;
+    acertos++; pontos += w(q); d.ac++; d.pts += w(q); b.ac++; b.pts += w(q);
   });
-  const elim = acertos < p.questoes.length / 2 || blocos.some(b => b.ac < b.tot / 2);
-  return { acertos, disc, blocos, elim };
+  const zerou = p.zeroElimina ? disc.filter(d => d.ac === 0).map(d => d.nome) : [];
+  const elim = pontos < pontosTot / 2 || blocos.some(b => b.pts < b.ptsTot / 2) || zerou.length > 0;
+  const motivo = pontos < pontosTot / 2 ? 'menos de 50% do total de pontos'
+    : blocos.some(b => b.pts < b.ptsTot / 2) ? 'menos de 50% em ' + blocos.filter(b => b.pts < b.ptsTot / 2).map(b => b.nome).join(' e ')
+    : zerou.length ? 'nota zero em ' + zerou.join(', ') : '';
+  return { acertos, pontos, pontosTot, disc, blocos, elim, motivo };
 }
 function poloSim(p) { const i = (S.cfg.simPolo || {})[p.id]; return Number.isInteger(i) && p.classificacao.polos[i] ? i : -1; }
 function situacaoSim(p, r, iPolo) {
-  const c = p.classificacao, x = r.acertos;
+  const c = p.classificacao, x = r.pontos;
   const mediana = arr => { const s = arr.filter(v => v != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
   const polo = iPolo >= 0 ? c.polos[iPolo] : null;
   const cv = polo ? polo.cv : mediana(c.polos.map(q => q.cv)), cr = polo ? polo.cr : mediana(c.polos.map(q => q.cr));
@@ -812,15 +818,15 @@ function situacaoSim(p, r, iPolo) {
   const empate = hist[String(x)] || 0, totalLista = Object.values(hist).reduce((s, n) => s + n, 0);
   const minLista = Math.min(...Object.keys(hist).map(Number));
   let curta, txt, cls;
-  if (r.elim) { curta = 'eliminado'; cls = 'no'; txt = 'Eliminado(a) pela regra dos 50% (no total ou em um dos blocos).'; }
+  if (r.elim) { curta = 'eliminado'; cls = 'no'; txt = 'Eliminado(a) pelo edital: ' + r.motivo + '.'; }
   else if (cv != null && x >= cv) { curta = 'aprovado'; cls = 'ok'; txt = 'Aprovado(a) dentro das vagas.'; }
   else if (cr != null && x >= cr) { curta = 'lista de espera'; cls = 'aviso-txt'; txt = 'Lista de espera (cadastro reserva).'; }
   else { curta = 'reprovado'; cls = 'no'; txt = 'Reprovado(a): abaixo da nota de corte da lista.'; }
-  const emp = empate ? ` (empatado com ${empate} ${empate === 1 ? 'pessoa que também fez' : 'pessoas que também fizeram'} ${x} pontos; o desempate usa idade 60+, depois Específicos e Bancários)` : '';
+  const emp = empate ? ` (empatado com ${empate} ${empate === 1 ? 'pessoa que também fez' : 'pessoas que também fizeram'} ${fmtPts(x)} pontos; o desempate usa idade 60+ e depois os Conhecimentos Específicos)` : '';
   let posicao = x >= minLista ? `${acima + 1}º de ${totalLista} classificados${emp}`
-                              : `abaixo da última nota da lista (${minLista} pontos): ficaria fora dos ${totalLista} classificados`;
-  if (r.elim) posicao = 'sem posição, porque eliminados não entram na lista. Só como referência: ' + (x >= minLista ? `com ${x} pontos e sem a eliminação, seria o ${acima + 1}º de ${totalLista}` : `${x} pontos ficariam abaixo da última nota da lista (${minLista})`);
-  return { curta, txt, cls, cv, cr, posicao, onde: polo ? polo.polo + ' (' + polo.uf + ')' : 'Brasil (mediana dos polos)' };
+                              : `abaixo da última nota da lista (${fmtPts(minLista)} pontos): ficaria fora dos ${totalLista} classificados`;
+  if (r.elim) posicao = 'sem posição, porque eliminados não entram na lista. Só como referência: ' + (x >= minLista ? `com ${fmtPts(x)} pontos e sem a eliminação, seria o ${acima + 1}º de ${totalLista}` : `${fmtPts(x)} pontos ficariam abaixo da última nota da lista (${fmtPts(minLista)})`);
+  return { curta, txt, cls, cv, cr, posicao, onde: polo ? polo.polo + ' (' + polo.uf + ')' : 'Brasil (mediana de ' + c.polos.length + ' ' + (p.rotuloPolos || 'polos') + ')' };
 }
 
 function telaResultadoSim(id, idx, novo) {
@@ -835,17 +841,17 @@ function telaResultadoSim(id, idx, novo) {
     <div class="painel resultado">
       <div class="peq">${p.nome} · ${dataBR(tent.data)} · tempo ${hms(tent.seg || 0)}</div>
       <div class="grandao">${tent.acertos}/${total}</div>
-      <h2 style="margin-top:0">${tent.acertos} pontos (${pctDe(tent.acertos, total)}%)</h2>
-      <div class="sim-blocos">${r.blocos.map(b => `<span class="tag ${b.ac >= b.tot / 2 ? '' : 'ruim'}">${b.nome}: <b>${b.ac}/${b.tot}</b> ${b.ac >= b.tot / 2 ? '✓' : '✗ abaixo de 50%'}</span>`).join('')}</div>
+      <h2 style="margin-top:0">${fmtPts(r.pontos)} de ${fmtPts(r.pontosTot)} pontos (${pctDe(r.pontos, r.pontosTot)}%)</h2>
+      <div class="sim-blocos">${r.blocos.map(b => `<span class="tag ${b.pts >= b.ptsTot / 2 ? '' : 'ruim'}">${b.nome}: <b>${fmtPts(b.pts)}/${fmtPts(b.ptsTot)}</b> ${b.pts >= b.ptsTot / 2 ? '✓' : '✗ abaixo de 50%'}</span>`).join('')}</div>
     </div>
     <div class="painel">
       <h3 style="margin-top:0">Como você teria ficado</h3>
-      <p class="linha">Polo: <select id="polo"><option value="-1">Brasil (mediana dos polos)</option>${p.classificacao.polos.map((q, i) => `<option value="${i}" ${i === iPolo ? 'selected' : ''}>${q.uf} – ${q.polo}</option>`).join('')}</select></p>
+      <p class="linha">${p.rotuloPolo || 'Polo'}: <select id="polo"><option value="-1">Brasil (mediana)</option>${p.classificacao.polos.map((q, i) => `<option value="${i}" ${i === iPolo ? 'selected' : ''}>${q.uf} – ${q.polo}</option>`).join('')}</select></p>
       <p class="sit ${sit.cls}">${sit.curta === 'aprovado' ? '🎉 ' : sit.curta === 'lista de espera' ? '⏳ ' : '📌 '}${sit.txt}</p>
-      <p>Nota de corte em ${sit.onde}: <b>${sit.cv ?? '–'}</b> pontos para as vagas e <b>${sit.cr ?? '–'}</b> para o cadastro reserva (ampla concorrência).</p>
-      <p>Posição ${iPolo >= 0 ? 'no polo' : 'no Brasil'}: <b>${sit.posicao}</b>.</p>
+      <p>Nota de corte em ${sit.onde}: <b>${sit.cv != null ? fmtPts(sit.cv) : '–'}</b> pontos para as vagas e <b>${sit.cr != null ? fmtPts(sit.cr) : '–'}</b> para o cadastro reserva (ampla concorrência).</p>
+      <p>Posição ${iPolo >= 0 ? (p.rotuloPolo ? 'na ' + p.rotuloPolo.toLowerCase() : 'no polo') : 'no Brasil'}: <b>${sit.posicao}</b>.</p>
       ${iPolo >= 0 ? `<p class="peq">No Brasil todo: ${nac.posicao}.</p>` : ''}
-      <p class="peq">${p.regras} Posições calculadas com as notas dos ${p.classificacao.total} classificados (vagas + cadastro reserva) do resultado final oficial, sem o RS (prova separada). Cotas (PcD e negros) têm listas próprias com cortes menores.</p>
+      <p class="peq">${p.regras} Posições calculadas com as notas dos ${p.classificacao.total} classificados (vagas + cadastro reserva) do resultado final oficial${p.classificacao.obs ? ', ' + p.classificacao.obs : ''}. Cotas (PcD e negros) têm listas próprias com cortes menores.</p>
     </div>
     <div class="linha" style="justify-content:center;margin-top:12px">
       <button class="btn" id="det">📊 Detalhes</button>

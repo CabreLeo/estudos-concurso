@@ -301,3 +301,5 @@ button,label.btn,select{touch-action:manipulation;-webkit-tap-highlight-color:tr
 .aviso-reforco{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#1d2f4a;border:1px solid #7cc4ff66;border-radius:14px;padding:10px 14px;margin:0 0 12px}
 .colar{margin-top:10px}
 .colar summary{cursor:pointer;color:var(--sub)}
+.fig{margin:10px 0;text-align:center}
+.fig img{max-width:100%;width:320px;background:#fff;border-radius:8px;padding:4px}
