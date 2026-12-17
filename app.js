@@ -236,6 +236,36 @@ document.addEventListener('keydown', e => {
 });
 let timerTela = null;                   // relógio de uma tela (ex.: contagem da meta no perfil); para ao trocar de tela
 function tela(html) { teclas = null; if (timerTela) { clearInterval(timerTela); timerTela = null; } app.innerHTML = html; window.scrollTo(0, 0); }
+
+/* ---------- gesto/botão "voltar" do celular: navega dentro do app ----------
+   Cada tela registra uma entrada no histórico do navegador. Voltar = tela anterior; com o menu, o tutorial ou uma
+   janela abertos, voltar fecha a janela. Só na tela inicial o "voltar" sai do app (comportamento normal do Android).
+   pilha[i] = {k: nome da tela, f: função que a desenha}; f null = aula/questões (ao voltar, pula para a tela de baixo). */
+const pilha = [{ k: 'inicio', f: () => telaInicio() }];
+let voltando = false, buscando = 0, contAtv = 0;
+try { history.replaceState({ nav: 1 }, ''); } catch (e) {}
+function marcarTela(k, f) {
+  if (voltando) return;
+  const idx = pilha.findIndex(x => x.k === k);
+  if (idx >= 0) {                                   // tela que já está na pilha: volta até ela ("subir" no app)
+    pilha[idx].f = f;
+    if (idx === pilha.length - 1) return;
+    pilha.length = idx + 1;
+  } else pilha.push({ k, f });
+  try { history.pushState({ nav: pilha.length }, ''); } catch (e) {}
+}
+const marcarAtividade = () => marcarTela('atv' + (++contAtv), null);
+window.addEventListener('popstate', e => {
+  const p = (e.state && e.state.nav) || 1;
+  if (!ov.hidden) { fecharOverlay(true); return; }                       // voltar fecha menu/tutorial/janela
+  if (p > pilha.length || (p === pilha.length && !buscando)) { history.back(); return; }   // entradas antigas ou repetidas
+  buscando = 0;
+  pilha.length = p;
+  while (pilha.length > 1 && !pilha[pilha.length - 1].f) pilha.pop();   // aula/questões: volta para a tela de onde veio
+  if (pilha.length < p) { buscando = pilha.length; history.back(); return; }
+  voltando = true;
+  try { pilha[pilha.length - 1].f(); } finally { voltando = false; }
+});
 const pesoTags = m => (m.pesos.BB ? '<span class="tag bb">BB: ' + m.pesos.BB + ' questões</span>' : '') +
   (m.pesos.Caixa ? '<span class="tag cx">Caixa: ' + m.pesos.Caixa + ' questões</span>' : '');
 const FRASES_OK = ['Mandou bem!', 'Isso aí! 🎉', 'Certíssimo!', 'Boa! Mais uma no bolso.', 'Afiado(a)!', 'Perfeito!'];
@@ -246,6 +276,7 @@ const sorteia = a => a[Math.floor(Math.random() * a.length)];
 /* ================= TELAS ================= */
 
 function telaInicio() {
+  marcarTela('inicio', () => telaInicio());
   const rev = pendentesRevisao().length, prox = proximaAula();
   const xpHoje = S.dias[hoje()] || 0, pct = Math.min(100, Math.round(100 * xpHoje / S.cfg.meta));
   const h = new Date().getHours(), oi = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
@@ -295,6 +326,7 @@ function telaInicio() {
 }
 
 function telaMateria(mid) {
+  marcarTela('mat:' + mid, () => telaMateria(mid));
   const m = matPorId(mid), p = progMateria(m);
   tela(`
   <button class="btn sec" id="voltar">← Início</button>
@@ -322,30 +354,37 @@ function telaMateria(mid) {
   app.querySelectorAll('[data-aula]').forEach(b => b.onclick = () => telaAula(mid, b.dataset.aula));
   app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     const t = m.topicos.find(x => x.id === b.dataset.q);
-    const ids = embaralhar(t.questoes.map((q, i) => m.id + '.' + t.id + '.' + i));
-    // primeiro as nunca vistas / erradas, depois as outras
-    ids.sort((x, y) => (S.q[x] ? S.q[x].box + 1 : 0) - (S.q[y] ? S.q[y].box + 1 : 0));
+    // inéditas, depois erradas, depois acertadas; as respondidas agora há pouco vão para o fim
+    const ids = ordenarPrioridade(t.questoes.map((q, i) => m.id + '.' + t.id + '.' + i));
     iniciarQuiz(ids, t.titulo, { voltar: mid });
   });
 }
 
-/* escolhe questões: revisões vencidas primeiro, depois inéditas de aulas já feitas, depois o resto */
+/* Escolhe as questões, nesta ordem de prioridade:
+   1) inéditas (primeiro as de aulas já feitas), 2) as que você errou da última vez (as mais antigas antes),
+   3) as que você acertou (as menos firmes e mais antigas antes, para revisar).
+   Respondidas há menos de RECENTE só entram se não houver outras (e as mais antigas primeiro). */
+const RECENTE = 2 * 3600 * 1000;
+function ordenarPrioridade(ids) {
+  const agora = Date.now(), st = id => S.q[id];
+  const recente = id => st(id) && st(id).ts && agora - st(id).ts < RECENTE;
+  const ts = id => (st(id) && st(id).ts) || 0;
+  const aulaFeita = id => !!S.aulas[QIDX[id].m.id + '.' + QIDX[id].t.id];
+  const ineditas = embaralhar(ids.filter(id => !st(id)));
+  const g1 = ineditas.filter(aulaFeita), g2 = ineditas.filter(id => !aulaFeita(id));
+  const g3 = ids.filter(id => st(id) && !recente(id) && st(id).box === 0).sort((a, b) => ts(a) - ts(b));
+  const g4 = embaralhar(ids.filter(id => st(id) && !recente(id) && st(id).box > 0)).sort((a, b) => st(a).box - st(b).box || ts(a) - ts(b));
+  const g5 = ids.filter(recente).sort((a, b) => ts(a) - ts(b));
+  return [...g1, ...g2, ...g3, ...g4, ...g5];
+}
 function selecionar(n, mid) {
   const todos = Object.keys(QIDX).filter(id => !mid || QIDX[id].m.id === mid);
-  const agora = Date.now();
-  const rev = embaralhar(todos.filter(id => S.q[id] && S.q[id].erros > 0 && S.q[id].due <= agora)).slice(0, Math.ceil(n / 3));
-  const ineditasAula = embaralhar(todos.filter(id => !S.q[id] && S.aulas[QIDX[id].m.id + '.' + QIDX[id].t.id]));
-  const ineditas = embaralhar(todos.filter(id => !S.q[id]));
-  const vencidas = embaralhar(todos.filter(id => S.q[id] && S.q[id].due <= agora));
-  const resto = embaralhar(todos);
-  const out = [];
-  for (const lista of [rev, ineditasAula, ineditas, vencidas, resto])
-    for (const id of lista) { if (out.length >= n) break; if (!out.includes(id)) out.push(id); }
-  return embaralhar(out);
+  return embaralhar(ordenarPrioridade(todos).slice(0, n));
 }
 
 /* ---------- aula em cartões ---------- */
 function telaAula(mid, tid) {
+  marcarAtividade();
   const m = matPorId(mid), t = m.topicos.find(x => x.id === tid);
   let i = 0;
   const ini = Date.now();
@@ -388,7 +427,7 @@ function telaAula(mid, tid) {
     const k = m.id + '.' + t.id, primeira = !S.aulas[k];
     S.aulas[k] = { data: hoje(), seg: Math.round((Date.now() - ini) / 1000) };
     if (primeira) { ganharXP(20); confete(90); } else { salvar(); }
-    const ids = embaralhar(t.questoes.map((q, j) => m.id + '.' + t.id + '.' + j));
+    const ids = ordenarPrioridade(t.questoes.map((q, j) => m.id + '.' + t.id + '.' + j));
     iniciarQuiz(ids, t.titulo, { voltar: mid, posAula: true });
   }
   render();
@@ -398,6 +437,7 @@ function telaAula(mid, tid) {
 function iniciarQuiz(ids, nome, op) {
   op = op || {};
   if (!ids.length) { toast('Nenhuma questão disponível aqui.'); return; }
+  marcarAtividade();
   const sess = { ids, i: 0, certas: 0, xp: 0, combo: 0, erros: [] };
   function render() {
     const { m, t, q, id } = QIDX[sess.ids[sess.i]];
@@ -431,8 +471,9 @@ function iniciarQuiz(ids, nome, op) {
       const st = S.q[id] || { box: 0, due: 0, acertos: 0, erros: 0 };
       if (certo) { st.acertos++; st.box = S.q[id] ? Math.min(st.box + 1, 5) : 2; }
       else { st.erros++; st.box = 0; }
-      st.due = Date.now() + INTERVALOS[st.box] * DIA - (st.box ? 3 * 3600000 : 0);
-      st.ult = hoje();
+      // errou: volta para "Revisar erros" daqui a 1 h (e não na hora); acertou: intervalos crescentes
+      st.due = st.box ? Date.now() + INTERVALOS[st.box] * DIA - 3 * 3600000 : Date.now() + 3600000;
+      st.ult = hoje(); st.ts = Date.now();
       S.q[id] = st; S.resp++;
       let ganho;
       if (certo) {
@@ -506,6 +547,7 @@ function iniciarQuiz(ids, nome, op) {
 /* ---------- Meu perfil: tudo o que o topo mostra, em detalhes ---------- */
 const ICONES_NIVEL = ['🌱', '📘', '✏️', '🎯', '🧠', '💼', '🚀', '🏅', '🏦', '👑'];
 function telaPerfil() {
+  marcarTela('perfil', () => telaPerfil());
   const n = nivel(S.xp), a = xpDoNivel(n), b = xpDoNivel(n + 1);
   const pctNv = Math.round(100 * (S.xp - a) / (b - a)), falta = b - S.xp;
   const tituloProx = titulo(n + 1), mudaTitulo = tituloProx !== titulo(n);
@@ -575,12 +617,14 @@ function telaPerfil() {
 }
 
 function telaConquistas() {
+  marcarTela('conq', () => telaConquistas());
   tela(`<button class="btn sec" id="voltar">← Início</button><h1>🏅 Conquistas</h1>
     <div class="conqs">${CONQ.map(c => `<div class="conq ${S.conq[c[0]] ? 'tem' : ''}"><div class="ic">${c[1]}</div><b>${c[2]}</b><div class="peq">${c[3]}${S.conq[c[0]] ? ' · ' + S.conq[c[0]].split('-').reverse().join('/') : ''}</div></div>`).join('')}</div>`);
   document.getElementById('voltar').onclick = telaInicio;
 }
 
 function telaEstatisticas() {
+  marcarTela('est', () => telaEstatisticas());
   const dias = [];
   const base = new Date(); base.setHours(12, 0, 0, 0);
   const inicio = new Date(base.getTime() - 34 * DIA);
@@ -609,12 +653,13 @@ function telaEstatisticas() {
 }
 
 function telaAjustes() {
+  marcarTela('cfg', () => telaAjustes());
   const opc = (lista, atual, suf) => lista.map(v => `<option value="${v}" ${v === atual ? 'selected' : ''}>${v}${suf}</option>`).join('');
   tela(`<button class="btn sec" id="voltar">← Início</button><h1>⚙️ Ajustes e backup</h1>
     <div class="painel">
-      <p class="linha">🍅 Foco: <select id="cFoco">${opc([10, 15, 20, 25], S.cfg.foco, ' min')}</select>
+      <p class="linha">🍅 Foco: <select id="cFoco">${opc([10, 15, 20, 25, 30], S.cfg.foco, ' min')}</select>
         &nbsp; Pausa: <select id="cPausa">${opc([3, 5, 10], S.cfg.pausa, ' min')}</select></p>
-      <p class="peq">Para TDAH, blocos de 10–15 min costumam funcionar melhor que os 25 min clássicos. Aumente aos poucos.</p>
+      <p class="peq">Para TDAH, blocos de 10–15 min costumam funcionar melhor que os 25 min clássicos. Aumente aos poucos. <a href="#" id="cFocoInfo">Como funciona o foco?</a></p>
       <p class="linha">🎯 Meta diária: <select id="cMeta">${opc(META_OPCOES, S.cfg.meta, ' XP')}</select></p>
       <p class="peq">100 XP ≈ uma rodada de 10 questões bem feita, ou uma aula + algumas questões. Meta pequena e diária vence meta grande e abandonada.</p>
     </div>
@@ -659,6 +704,7 @@ function telaAjustes() {
   document.getElementById('voltar').onclick = telaInicio;
   document.getElementById('cFoco').onchange = e => { S.cfg.foco = +e.target.value; salvar(); pomoZerar(); };
   document.getElementById('cPausa').onchange = e => { S.cfg.pausa = +e.target.value; salvar(); };
+  document.getElementById('cFocoInfo').onclick = e => { e.preventDefault(); abrirPainelFoco(); };
   document.getElementById('cMeta').onchange = e => { S.cfg.meta = +e.target.value; salvar(); topo(); };
   document.getElementById('exp').onclick = () => {
     const a = document.createElement('a');
@@ -695,6 +741,8 @@ function pomoTique() {
       S.pomos++; salvar(); ganharXP(10);
       P.fase = 'pausa'; P.resta = S.cfg.pausa * 60; P.fim = Date.now() + P.resta * 1000;
       toast('🍅 <b>Foco concluído! +10 XP</b><br>Pausa de ' + S.cfg.pausa + ' min: levante, beba água, alongue. Nada de celular 😉', true);
+      if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator)
+        navigator.serviceWorker.ready.then(r => r.showNotification('🍅 Foco concluído! +10 XP', { body: 'Hora da pausa de ' + S.cfg.pausa + ' min.', icon: 'icones/icone-192.png', tag: 'foco' })).catch(() => {});
     } else {
       P.fase = 'foco'; P.resta = S.cfg.foco * 60;
       clearInterval(P.timer); P.timer = null;
@@ -703,11 +751,45 @@ function pomoTique() {
   }
   pomoTxt();
 }
-document.getElementById('pomoBtn').onclick = () => {
+function alternarFoco() {
   if (P.timer) { clearInterval(P.timer); P.timer = null; }
   else { P.fim = Date.now() + P.resta * 1000; P.timer = setInterval(pomoTique, 1000); if (P.fase === 'foco' && P.resta === S.cfg.foco * 60) toast('🍅 Foco de ' + S.cfg.foco + ' min começou. Uma coisa de cada vez!'); }
   pomoTxt();
-};
+}
+/* toque no 🍅: abre o painel do foco (explicação + tempos), até a pessoa marcar "não mostrar novamente" */
+document.getElementById('pomoBtn').onclick = () => { if (S.cfg.focoInfoOculto) alternarFoco(); else abrirPainelFoco(); };
+function abrirPainelFoco() {
+  if (!ov.hidden && ov.dataset.tipo === 'menu') fecharOverlay();
+  const rodando = !!P.timer;
+  const opc = (lista, atual) => lista.map(v => `<option value="${v}" ${v === atual ? 'selected' : ''}>${v} min</option>`).join('');
+  const mmss = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  abrirJanela({ icone: '🍅', titulo: 'Modo foco (pomodoro)', tipo: 'foco',
+    corpo: `<div class="foco-cfg">
+        <label>Foco <select id="fFoco">${opc([10, 15, 20, 25, 30], S.cfg.foco)}</select></label>
+        <label>Pausa <select id="fPausa">${opc([3, 5, 10], S.cfg.pausa)}</select></label>
+      </div>
+      ${rodando || P.resta !== S.cfg.foco * 60 ? `<p class="peq">Agora: <b>${P.fase === 'foco' ? 'foco' : 'pausa'}</b>${rodando ? ' rodando' : ' pausado'}, faltam <b>${mmss(P.resta)}</b>. Mudar o tempo do foco zera o bloco atual.</p>` : ''}
+      <h3>O que é</h3>
+      <p>O pomodoro divide o estudo em <b>blocos curtos de foco total</b>, com uma <b>pausa</b> entre eles. Saber que o bloco tem hora para acabar facilita começar e manter a atenção. Para TDAH, 10–15 min costumam funcionar melhor que os 25 min clássicos: aumente aos poucos.</p>
+      <h3>Como funciona aqui</h3>
+      <ol><li>Toque em <b>Começar foco</b>: o 🍅 do topo fica vermelho e mostra o tempo que falta.</li>
+        <li>Estude só isso até o tempo acabar. Precisa parar? Toque no 🍅 para pausar; o ↺ zera.</li>
+        <li>No fim: um som, <b>+10 XP</b> e começa a pausa (🍅 verde). Levante, beba água, alongue.</li>
+        <li>Acabou a pausa: toque no 🍅 para o próximo bloco.</li></ol>
+      <h3>No celular</h3>
+      <p>O app <b>não muda nada no seu celular</b>: não desliga notificações, não bloqueia outros apps e não mexe no volume. O tempo continua contando com a tela apagada ou em outro app, mas o som só toca com o app aberto (se as notificações do app estiverem permitidas, o fim do foco também pode chegar como notificação). Quer silêncio total? Ligue o "Não perturbe" do Android (barra de notificações) antes de começar.</p>
+      <label class="chk"><input type="checkbox" id="fOcultar" ${S.cfg.focoInfoOculto ? 'checked' : ''}> Não mostrar novamente ao tocar no 🍅 (o toque passa a começar e pausar direto)</label>
+      <p class="peq" style="margin-top:4px">Você ainda poderá ver e mudar estas configurações em ☰ > <b>Foco (pomodoro)</b> ou em ☰ > <b>Ajustes</b>.</p>`,
+    botoes: [{ txt: 'Fechar', cls: 'sec' }, { txt: rodando ? '⏸ Pausar foco' : (P.resta !== S.cfg.foco * 60 || P.fase !== 'foco' ? '▶ Continuar' : '▶ Começar foco'), cls: 'verde', acao: alternarFoco }],
+    aoAbrir: () => {
+      document.getElementById('fFoco').onchange = e => { S.cfg.foco = +e.target.value; salvar(); pomoZerar(); };
+      document.getElementById('fPausa').onchange = e => { S.cfg.pausa = +e.target.value; salvar(); };
+      document.getElementById('fOcultar').onchange = e => {
+        S.cfg.focoInfoOculto = e.target.checked; salvar();
+        toast(e.target.checked ? 'Ok! O 🍅 agora começa e pausa direto. Este painel fica em ☰ > Foco (pomodoro).' : 'O painel volta a aparecer ao tocar no 🍅.');
+      };
+    } });
+}
 document.getElementById('pomoReset').onclick = pomoZerar;
 document.getElementById('btnInicio').onclick = () => { fecharOverlay(); telaInicio(); };
 document.getElementById('menuBtn').onclick = abrirMenu;
@@ -720,27 +802,39 @@ document.getElementById('menuBtn').onclick = abrirMenu;
 
 /* ---------- camada por cima: menu e tutorial ---------- */
 const ov = document.getElementById('overlay');
-function abrirOverlay(html, teclasFn) { ov.innerHTML = html; ov.hidden = false; ov.scrollTop = 0; teclasOverlay = teclasFn || (e => { if (e.key === 'Escape') fecharOverlay(); }); }
+function abrirOverlay(html, teclasFn) {
+  const novo = ov.hidden;
+  ov.innerHTML = html; ov.hidden = false; ov.scrollTop = 0;
+  teclasOverlay = teclasFn || (e => { if (e.key === 'Escape') fecharOverlay(); });
+  // entrada no histórico: o gesto de voltar fecha a janela em vez de sair do app
+  if (novo && !(history.state && history.state.ov)) { try { history.pushState({ nav: pilha.length, ov: 1 }, ''); } catch (e) {} }
+}
 const filaJanelas = [];                       // janelas que esperam o menu/tutorial fechar para aparecer
-function fecharOverlay() {
+function fecharOverlay(peloVoltar) {
+  if (ov.hidden) return;
+  const tipo = ov.dataset.tipo;
   ov.hidden = true; ov.innerHTML = ''; teclasOverlay = null;
+  if (tipo === 'tutorial') { try { localStorage.setItem(TUT_KEY, TUT_VERSAO); } catch (e) {} }
+  // fechado por botão: a entrada da janela vira uma entrada comum (o "voltar" seguinte a pula)
+  if (!peloVoltar && history.state && history.state.ov) { try { history.replaceState({ nav: history.state.nav }, ''); } catch (e) {} }
   if (filaJanelas.length) setTimeout(() => { if (ov.hidden && filaJanelas.length) filaJanelas.shift()(); }, 250);
 }
 ov.addEventListener('click', e => { if (e.target === ov && ov.dataset.tipo === 'menu') fecharOverlay(); });
 /* janela (caixa de diálogo) por cima de tudo; só fecha pelos botões ou pelo ✕ */
-function abrirJanela({ icone, titulo, corpo, botoes, tipo }) {
+function abrirJanela({ icone, titulo, corpo, botoes, tipo, aoAbrir }) {
   const mostrar = () => {
     ov.dataset.tipo = tipo || 'janela';
     abrirOverlay(`<div class="folha janela" role="dialog" aria-modal="true" aria-labelledby="jTit">
       <div class="cab"><h2 id="jTit">${icone ? icone + ' ' : ''}${titulo}</h2><button class="btn sec" id="jFechar" aria-label="Fechar">✕</button></div>
       <div class="janela-corpo">${corpo}</div>
       <div class="janela-botoes">${(botoes || []).map((b, i) => `<button class="btn ${b.cls || 'sec'}" data-jb="${i}">${b.txt}</button>`).join('')}</div></div>`);
-    document.getElementById('jFechar').onclick = fecharOverlay;
+    document.getElementById('jFechar').onclick = () => fecharOverlay();
     ov.querySelectorAll('[data-jb]').forEach(el => el.onclick = () => {
       const b = botoes[+el.dataset.jb];
       fecharOverlay();
       if (b.acao) b.acao();
     });
+    if (aoAbrir) aoAbrir();
   };
   if (ov.hidden) mostrar(); else filaJanelas.push(mostrar);
 }
@@ -754,6 +848,7 @@ function abrirMenu() {
     <div class="seg"><button class="aP ${f === 'p' ? 'on' : ''}" data-f="p">A pequena</button><button class="aM ${f === 'm' ? 'on' : ''}" data-f="m">A média</button><button class="aG ${f === 'g' ? 'on' : ''}" data-f="g">A grande</button></div>
     <div class="menulista">
       <button class="btn sec" id="mPerfil">👤 Meu perfil (nível, XP, sequência, meta)</button>
+      <button class="btn sec" id="mFoco">🍅 Foco (pomodoro): tempos e como funciona</button>
       <button class="btn sec" id="mTut">📖 Ver tutorial</button>
       <button class="btn sec" id="mCfg">⚙️ Ajustes (pomodoro, meta diária)</button>
       <button class="btn sec" id="mBkp">💾 Backup do progresso (PC ↔ celular)</button>
@@ -771,10 +866,11 @@ function abrirMenu() {
     const b = document.getElementById('mAtu'); b.textContent = '⏳ Checando…'; b.disabled = true;
     checarAtualizacoes(true).finally(() => { if (document.getElementById('mAtu') === b) { b.disabled = false; b.textContent = novaVersao ? '🔄 Atualizar para a versão ' + novaVersao.numero : '🔄 Checar atualizações'; } });
   };
-  document.getElementById('mFechar').onclick = fecharOverlay;
+  document.getElementById('mFechar').onclick = () => fecharOverlay();
   ov.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.cfg.fonte = b.dataset.f; salvar(); topo(); abrirMenu(); });
   document.getElementById('mTut').onclick = () => abrirTutorial();
   document.getElementById('mPerfil').onclick = () => { fecharOverlay(); telaPerfil(); };
+  document.getElementById('mFoco').onclick = () => abrirPainelFoco();
   document.getElementById('mCfg').onclick = () => { fecharOverlay(); telaAjustes(); };
   document.getElementById('mBkp').onclick = () => { fecharOverlay(); telaAjustes(); const p = document.getElementById('secBackup'); if (p) p.scrollIntoView(); };
   document.getElementById('mEst').onclick = () => { fecharOverlay(); telaEstatisticas(); };
@@ -790,6 +886,7 @@ function abrirMenu() {
 }
 
 const TUT_KEY = 'rumoaobanco_tutorial_visto';
+const TUT_VERSAO = '1.5';     // aumente (= número da versão do app) quando o tutorial mudar: ele reabre 1 vez para todos
 const TUTORIAL = [
   ['👋', 'Bem-vindo(a) ao Rumo ao Banco!', `<p>Aqui você estuda para <b>Técnico Bancário</b> (BB e Caixa) em doses curtas: micro-aulas, questões no estilo da Cesgranrio e recompensas a cada passo.</p>
     <p>Este tutorial mostra <b>onde tocar</b> para cada coisa e o que significa cada ícone. Leva 1 minuto.</p>
@@ -799,10 +896,10 @@ const TUTORIAL = [
     <li><span class="ic-demo">Nv 1 <i class="mini-barra"></i></span> seu <b>nível</b>; a barrinha enche com o XP. <b>Toque nele</b> para abrir o <b>Meu perfil</b>, com todos os detalhes.</li>
     <li><span class="ic-demo">🔥 3</span> <b>sequência</b>: quantos dias seguidos você estudou (qualquer XP vale). Ficou um dia inteiro sem estudar, volta a zero.</li>
     <li><span class="ic-demo">🎯 40/100</span> <b>meta do dia</b>: XP de hoje / XP que você quer fazer por dia. Reinicia à meia-noite.</li>
-    <li><span class="ic-demo">🍅 15:00</span> <b>pomodoro</b>: toque para começar ou pausar um bloco de foco; <span class="ic-demo">↺</span> zera.</li>
+    <li><span class="ic-demo">🍅 15:00</span> <b>foco (pomodoro)</b>: toque para abrir o painel do foco, com os tempos, a explicação e o botão de começar. Lá dá para marcar "não mostrar novamente": aí o 🍅 começa e pausa direto. <span class="ic-demo">↺</span> zera.</li>
     <li><span class="ic-demo">☰</span> <b>menu</b> com todo o resto (veja o cartão 5).</li></ul>`],
   ['🏠', 'A tela inicial', `<ul class="lista-ic">
-    <li><span class="ic-demo">⚡</span> <b>10 questões rápidas</b>: mistura de matérias; puxa primeiro o que você precisa revisar.</li>
+    <li><span class="ic-demo">⚡</span> <b>10 questões rápidas</b>: mistura de matérias. Vêm primeiro as que você nunca fez, depois as que errou e por último as que acertou (para revisar). As que você acabou de responder ficam para depois.</li>
     <li><span class="ic-demo">🔁</span> <b>Revisar erros</b>: as questões que você errou voltam aqui depois de 1, 3, 7, 15 e 30 dias.</li>
     <li><span class="ic-demo">🐢</span> <b>Só 3 questões</b>: para os dias sem vontade. Começar é o mais difícil.</li>
     <li><span class="ic-demo">▶</span> <b>Próxima aula</b>: continua de onde você parou.</li>
@@ -811,13 +908,15 @@ const TUTORIAL = [
     <li><b>Na aula:</b> toque em <span class="ic-demo">Próximo →</span> (ou deslize) para passar os cartões. No meio há uma <b>checagem rápida</b>.</li>
     <li><b>Nas questões:</b> toque na alternativa. Ela fica <span class="ok">verde</span> ou <span class="no">vermelha</span> e aparece o <b>porquê de cada alternativa</b> embaixo. Depois, <span class="ic-demo">Próxima →</span>.</li>
     <li><span class="ic-demo">✕ Sair</span> a qualquer momento: o que você já respondeu fica salvo.</li>
+    <li><b>Voltar:</b> o gesto de voltar do celular (deslizar da borda) ou o botão voltar levam à tela anterior e fecham menus e janelas. Só na tela inicial ele sai do app.</li>
     <li>No computador: as teclas A–E respondem e Enter passa para a próxima.</li></ul>`],
   ['☰', 'Onde mudar cada coisa', `<table class="t tut-tab">
     <tr><th>Quero…</th><th>Onde tocar</th></tr>
     <tr><td>ver nível, XP que falta, sequência e quando a meta reinicia</td><td>no <b>Nv</b> do topo, ou ☰ > <b>Meu perfil</b></td></tr>
     <tr><td>mudar o tamanho da letra</td><td>☰ > <b>Tamanho da letra</b></td></tr>
     <tr><td>ligar/desligar o som</td><td>☰ > <b>Som</b></td></tr>
-    <tr><td>mudar o tempo do pomodoro ou a meta do dia</td><td>☰ > <b>Ajustes</b></td></tr>
+    <tr><td>mudar o tempo do foco (pomodoro) e ver como ele funciona</td><td>no <b>🍅</b> do topo, ou ☰ > <b>Foco (pomodoro)</b></td></tr>
+    <tr><td>mudar a meta do dia</td><td>☰ > <b>Ajustes</b></td></tr>
     <tr><td>levar o progresso para outro aparelho</td><td>☰ > <b>Backup do progresso</b></td></tr>
     <tr><td>ver meu acerto por matéria</td><td>☰ > <b>Estatísticas</b></td></tr>
     <tr><td>ver minhas medalhas</td><td>☰ > <b>Conquistas</b></td></tr>
@@ -836,15 +935,15 @@ const TUTORIAL = [
     <div id="tutLembrete"></div>
     <p>Bons estudos! 💜</p>`]
 ];
-function abrirTutorial() {
+function abrirTutorial(mudou) {
   let i = 0;
   ov.dataset.tipo = 'tutorial';
-  const fim = () => { try { localStorage.setItem(TUT_KEY, '1'); } catch (e) {} fecharOverlay(); };
+  const fim = () => { try { localStorage.setItem(TUT_KEY, TUT_VERSAO); } catch (e) {} fecharOverlay(); };
   const ir = d => { const n = i + d; if (n < 0) return; if (n >= TUTORIAL.length) { fim(); return; } i = n; render(); };
   function render() {
     const [ic, tit, txt] = TUTORIAL[i], ultimo = i === TUTORIAL.length - 1;
     abrirOverlay(`<div class="folha tut" id="tut">
-      <div class="ilus">${ic}</div><h2>${tit}</h2><div class="txt">${txt}</div>
+      <div class="ilus">${ic}</div><h2>${tit}</h2>${mudou && i === 0 ? '<p class="aviso-novo">📢 O tutorial mudou nesta versão. Vale dar uma olhada: é rapidinho e não aparece de novo sozinho.</p>' : ''}<div class="txt">${txt}</div>
       <div class="bolinhas">${TUTORIAL.map((x, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
       <div class="tutnav"><button class="pular" id="tPular">${ultimo ? '' : 'Pular'}</button>
         <div class="linha"><button class="btn sec" id="tAnt" ${i ? '' : 'style="visibility:hidden"'}>← Anterior</button>
@@ -1115,8 +1214,9 @@ function instalar() {
 
 /* ---------- início ---------- */
 topo(); pomoTxt(); telaInicio();
-let tutVisto = false; try { tutVisto = !!localStorage.getItem(TUT_KEY); } catch (e) {}
-if (!tutVisto) abrirTutorial();                  // primeira abertura: mostra o tutorial uma vez
+let tutMarca = null; try { tutMarca = localStorage.getItem(TUT_KEY); } catch (e) {}
+const tutVisto = !!tutMarca;
+if (tutMarca !== TUT_VERSAO) abrirTutorial(tutVisto);   // 1ª abertura, ou o tutorial mudou nesta versão: abre mais 1 vez
 avisarSeAtualizou(tutVisto);
 espelhar();                                          // garante o espelho do progresso para o lembrete
 setTimeout(() => checarAtualizacoes(false), 2500);   // checagem silenciosa: só avisa, nunca atualiza sozinho
