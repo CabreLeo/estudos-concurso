@@ -81,8 +81,10 @@ ATUALIZAR O APP (quando houver aulas, questões ou qualquer mudança)
   Publicar uma versão nova (no PC):
   1. Faça as mudanças nos arquivos.
   2. Abra o arquivo versao.js e mude SÓ o que está entre as chaves:
-       "numero": aumente (ex.: "1.1" -> "1.2")   ·   "data": a data de hoje (AAAA-MM-DD)
-       "novidades": um resumo curto do que mudou (aparece para quem atualizar).
+       "numero": aumente (ex.: "1.4" -> "1.5")   ·   "data": a data de hoje (AAAA-MM-DD)
+       "novidades": frases curtas do que mudou;
+       "historico": acrescente NO INÍCIO da lista um item com o mesmo número, data e novidades
+       (é ele que separa as novidades de cada versão para quem pula mais de uma versão de uma vez).
      O nome do cache do sw.js usa esse número automaticamente: não precisa mexer no sw.js.
      (Só se criar um ARQUIVO NOVO: inclua o caminho dele na lista ARQUIVOS do sw.js.)
   3. Envie para o GitHub, no PowerShell:
@@ -94,10 +96,14 @@ ATUALIZAR O APP (quando houver aulas, questões ou qualquer mudança)
   4. Em 1 a 3 minutos a versão nova está no ar.
 
   Receber a versão nova (no celular):
-  - Ao abrir o app com internet, ele confere sozinho e, se houver versão nova, mostra um aviso discreto
-    na tela inicial e uma bolinha amarela no ☰. Ele nunca atualiza no meio de uma questão.
-  - Toque no aviso, ou em ☰ > "Checar atualizações": o app baixa a versão nova, apaga só o cache antigo
-    e recarrega, mostrando "Atualizado para a versão X" com as novidades.
+  - O app confere sozinho ao abrir, a cada 30 minutos com ele aberto e ao voltar para ele (precisa de
+    internet). Se houver versão nova, abre a janela "Atualização disponível" com o que muda e os botões
+    "Atualizar agora" e "Agora não". No meio de uma aula ou questão, a janela espera você voltar à tela inicial.
+  - "Agora não": a janela não volta até a próxima abertura do app; fica o aviso na tela inicial e a
+    bolinha amarela no ☰ (☰ > "Atualizar para a versão X" também funciona).
+  - Depois de atualizar, a janela "O que há de novo" mostra as novidades de cada versão nova, separadas,
+    e só fecha quando você toca em "Entendi" ou no ✕.
+  - Com o app fechado ele não consegue conferir; a checagem acontece na próxima vez que você abrir.
   - A versão instalada aparece no rodapé do menu ☰.
   - O progresso NÃO se perde: ele fica no armazenamento do app, que a atualização não toca. Mesmo assim,
     antes de cada atualização o app guarda uma cópia de segurança do progresso no próprio aparelho.

@@ -163,6 +163,39 @@ textarea.codigo{width:100%;min-height:90px;background:var(--painel2);color:var(-
 .tutnav .btn{min-width:96px}
 .tutnav .pular{color:var(--sub);padding:10px 6px;min-height:44px}
 
+/* janelas (novidades, atualização): maiores, com letra em rem = segue o tamanho escolhido em ☰ */
+.folha.janela{max-width:640px;padding:20px 22px;font-size:1.02rem;line-height:1.55}
+.janela .cab h2{font-size:1.3rem;margin:0}
+.janela-corpo{max-height:62vh;overflow-y:auto;margin:12px 0;padding-right:4px}
+.janela-corpo p{margin:.5em 0}
+.janela-botoes{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.janela-botoes .btn{min-width:130px;font-size:1rem}
+.versao-bloco{background:var(--painel2);border-radius:14px;padding:10px 14px;margin:10px 0;border-left:5px solid var(--ac2)}
+.versao-bloco h3{margin:.1em 0 .3em;font-size:1.1rem;color:#c9bcff}
+.versao-bloco ul{margin:.2em 0;padding-left:1.2em}
+.versao-bloco li{margin:.35em 0}
+/* tutorial: ícones desenhados como os do topo */
+.tut .txt{max-height:58vh;overflow-y:auto}
+.ic-demo{display:inline-flex;align-items:center;gap:4px;background:var(--painel2);border:1px solid #39405a;border-radius:999px;padding:1px 9px;font-weight:600;white-space:nowrap;font-size:.92em}
+.mini-barra{display:inline-block;width:34px;height:7px;border-radius:9px;background:linear-gradient(90deg,var(--ac) 55%,#2a2f44 55%)}
+.lista-ic{padding-left:1.1em}
+.lista-ic li{margin:.55em 0}
+.tut-tab{width:100%;font-size:.88rem}
+.tut-tab td:last-child{white-space:normal}
+/* topo clicável -> perfil */
+.clicavel{cursor:pointer;border-radius:12px}
+.clicavel:hover,.clicavel:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+/* perfil */
+.perfil-topo{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.perfil-ic{font-size:3rem;width:76px;height:76px;border-radius:50%;background:var(--painel2);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px var(--am)}
+.perfil-titulo{font-size:1.5rem;font-weight:800;color:var(--am)}
+.aviso-txt{color:var(--am);font-weight:600}
+.nv-trilha{display:flex;flex-direction:column;gap:6px}
+.nv-item{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:10px;opacity:.55}
+.nv-item.passou{opacity:.85}
+.nv-item.atual{opacity:1;background:#7c5cff26;box-shadow:0 0 0 2px var(--ac) inset}
+.nv-ic{font-size:1.3rem;width:30px;text-align:center}
+.nv-nome{flex:1}
 .menubtn{position:relative}
 .menubtn.tem-novidade::after{content:"";position:absolute;top:4px;right:4px;width:10px;height:10px;border-radius:50%;background:var(--am);box-shadow:0 0 0 2px #0d0f16}
 .aviso-lembrete{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#132a24;border:1px solid #00d1a066;border-radius:14px;padding:10px 14px;margin:12px 0}

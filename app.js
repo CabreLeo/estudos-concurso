@@ -234,7 +234,8 @@ document.addEventListener('keydown', e => {
   if (teclasOverlay) { teclasOverlay(e); return; }
   if (teclas) teclas(e);
 });
-function tela(html) { teclas = null; app.innerHTML = html; window.scrollTo(0, 0); }
+let timerTela = null;                   // relógio de uma tela (ex.: contagem da meta no perfil); para ao trocar de tela
+function tela(html) { teclas = null; if (timerTela) { clearInterval(timerTela); timerTela = null; } app.innerHTML = html; window.scrollTo(0, 0); }
 const pesoTags = m => (m.pesos.BB ? '<span class="tag bb">BB: ' + m.pesos.BB + ' questões</span>' : '') +
   (m.pesos.Caixa ? '<span class="tag cx">Caixa: ' + m.pesos.Caixa + ' questões</span>' : '');
 const FRASES_OK = ['Mandou bem!', 'Isso aí! 🎉', 'Certíssimo!', 'Boa! Mais uma no bolso.', 'Afiado(a)!', 'Perfeito!'];
@@ -281,6 +282,7 @@ function telaInicio() {
   </div>`);
   document.getElementById('bInstalar').onclick = instalar;
   if (typeof novaVersao !== 'undefined' && novaVersao) marcarNovidade();
+  if (typeof avisoAtualizPendente !== 'undefined' && avisoAtualizPendente && novaVersao) janelaAtualizacao(novaVersao, false);  // aviso que esperou a aula/questão acabar
   if (typeof avisoLembrete === 'function' && localStorage.getItem('rumoaobanco_tutorial_visto')) avisoLembrete();
   document.getElementById('b10').onclick = () => iniciarQuiz(selecionar(10), '10 questões rápidas');
   document.getElementById('b3').onclick = () => iniciarQuiz(selecionar(3), 'Só 3 questões', { semDesculpa: true });
@@ -501,6 +503,77 @@ function iniciarQuiz(ids, nome, op) {
 }
 
 /* ---------- conquistas, estatísticas, ajustes ---------- */
+/* ---------- Meu perfil: tudo o que o topo mostra, em detalhes ---------- */
+const ICONES_NIVEL = ['🌱', '📘', '✏️', '🎯', '🧠', '💼', '🚀', '🏅', '🏦', '👑'];
+function telaPerfil() {
+  const n = nivel(S.xp), a = xpDoNivel(n), b = xpDoNivel(n + 1);
+  const pctNv = Math.round(100 * (S.xp - a) / (b - a)), falta = b - S.xp;
+  const tituloProx = titulo(n + 1), mudaTitulo = tituloProx !== titulo(n);
+  const viva = S.ultimoDia === hoje() || S.ultimoDia === ontem(), seq = viva ? S.streak : 0;
+  const estudouHoje = S.ultimoDia === hoje();
+  const xpHoje = S.dias[hoje()] || 0, pctMeta = Math.min(100, Math.round(100 * xpHoje / S.cfg.meta));
+  const diasEstudados = Object.keys(S.dias).filter(d => S.dias[d] > 0).length;
+  const aulasTot = MATS.reduce((s, m) => s + m.topicos.length, 0), aulasFeitas = Object.keys(S.aulas).length;
+  const dom = Object.keys(S.q).filter(dominada).length, qTot = Object.keys(QIDX).length;
+  const status = estudouHoje ? '<span class="ok">✅ Você já estudou hoje: a sequência está garantida.</span>'
+    : seq > 0 ? '<span class="aviso-txt">⚠️ Estude hoje (qualquer XP vale) para a sequência não voltar a zero.</span>'
+    : 'Ganhe qualquer XP hoje para começar uma sequência nova.';
+  const trilha = Array.from({ length: Math.max(10, n + 1) }, (x, i) => i + 1).slice(0, Math.max(10, n + 1)).map(k =>
+    `<div class="nv-item ${k < n ? 'passou' : k === n ? 'atual' : ''}"><span class="nv-ic">${ICONES_NIVEL[Math.min(k - 1, ICONES_NIVEL.length - 1)]}</span>
+      <span class="nv-nome"><b>Nv ${k}</b> · ${titulo(k)}</span><span class="peq">${xpDoNivel(k)} XP</span>${k < n ? '<span class="ok">✓</span>' : k === n ? '<span class="tag">você</span>' : ''}</div>`).join('');
+  tela(`<button class="btn sec" id="voltar">← Início</button><h1>👤 Meu perfil</h1>
+    <div class="painel perfil-topo">
+      <div class="perfil-ic">${ICONES_NIVEL[Math.min(n - 1, ICONES_NIVEL.length - 1)]}</div>
+      <div style="flex:1;min-width:200px">
+        <div class="peq">Nível ${n}</div><div class="perfil-titulo">${titulo(n)}</div>
+        <div class="barra" style="margin:8px 0 4px"><i style="width:${pctNv}%"></i></div>
+        <div class="peq"><b>${S.xp} XP</b> no total · faltam <b>${falta} XP</b> para o nível ${n + 1}${mudaTitulo ? ' (<b>' + tituloProx + '</b>)' : ''}</div>
+      </div>
+    </div>
+    <div class="botoes">
+      <div class="grande"><span class="t">🔥 ${seq} ${seq === 1 ? 'dia' : 'dias'}</span><span class="d">sequência atual · recorde: ${S.melhorStreak} ${S.melhorStreak === 1 ? 'dia' : 'dias'}</span></div>
+      <div class="grande"><span class="t">🎯 ${xpHoje}/${S.cfg.meta} XP</span><span class="d">meta de hoje${pctMeta >= 100 ? ' · batida! 🎉' : ' · faltam ' + (S.cfg.meta - xpHoje) + ' XP'}</span>
+        <div class="barra" style="margin-top:6px;height:8px"><i style="width:${pctMeta}%"></i></div></div>
+    </div>
+    <div class="painel">
+      <p style="margin-top:0">${status}</p>
+      <p style="margin-bottom:0">⏳ A meta do dia reinicia em <b id="pfCont">--:--:--</b> <span class="peq">(à meia-noite, no horário do aparelho)</span></p>
+      <p class="peq" style="margin-bottom:0">A sequência conta os dias seguidos em que você ganhou qualquer XP. A meta é separada: é o XP que você quer fazer por dia (mude em ☰ > Ajustes).</p>
+    </div>
+    <h2>Seus números</h2>
+    <div class="botoes perfil-num">
+      <div class="grande"><span class="t">${diasEstudados}</span><span class="d">dias estudados no total</span></div>
+      <div class="grande"><span class="t">${aulasFeitas}/${aulasTot}</span><span class="d">aulas concluídas</span></div>
+      <div class="grande"><span class="t">${S.resp}</span><span class="d">questões respondidas · ${S.resp ? Math.round(100 * S.certas / S.resp) : 0}% de acerto</span></div>
+      <div class="grande"><span class="t">${dom}/${qTot}</span><span class="d">questões dominadas (acertadas em revisões espaçadas)</span></div>
+      <div class="grande"><span class="t">🔥 ${S.melhorCombo}</span><span class="d">melhor combo de acertos seguidos</span></div>
+      <div class="grande"><span class="t">🍅 ${S.pomos}</span><span class="d">pomodoros completos</span></div>
+      <div class="grande"><span class="t">🏅 ${Object.keys(S.conq).length}/${CONQ.length}</span><span class="d">conquistas</span></div>
+      <div class="grande"><span class="t">${lembreteLigado() ? '🔔 ligado' : '🔕 desligado'}</span><span class="d">lembrete das 18h</span></div>
+    </div>
+    <h2>Como ganhar XP</h2>
+    <div class="painel"><table class="t" style="width:100%;margin:0">
+      <tr><td>Acertar uma questão</td><td><b>+10</b></td></tr><tr><td>Combo: a partir do 3º acerto seguido</td><td><b>+5</b> extra</td></tr>
+      <tr><td>Acertar na revisão dos erros</td><td><b>+2</b> extra</td></tr><tr><td>Errar (tentar também conta!)</td><td><b>+2</b></td></tr>
+      <tr><td>Terminar uma rodada de questões</td><td><b>+15</b></td></tr><tr><td>Concluir uma aula pela 1ª vez</td><td><b>+20</b></td></tr>
+      <tr><td>Completar um pomodoro 🍅</td><td><b>+10</b></td></tr></table></div>
+    <h2>Trilha de níveis</h2>
+    <div class="painel nv-trilha">${trilha}</div>
+    <div class="linha" style="margin-top:14px"><button class="btn sec" id="pfConq">🏅 Ver conquistas</button><button class="btn sec" id="pfEst">📊 Ver estatísticas</button></div>`);
+  document.getElementById('voltar').onclick = telaInicio;
+  document.getElementById('pfConq').onclick = telaConquistas;
+  document.getElementById('pfEst').onclick = telaEstatisticas;
+  const dia0 = hoje();
+  const contar = () => {
+    const el = document.getElementById('pfCont'); if (!el) return;
+    if (hoje() !== dia0) { telaPerfil(); return; }             // virou o dia com a página aberta: atualiza tudo
+    const agora = new Date(), meia = new Date(agora); meia.setHours(24, 0, 0, 0);
+    const s = Math.max(0, Math.floor((meia - agora) / 1000));
+    el.textContent = [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(v => String(v).padStart(2, '0')).join(':');
+  };
+  contar(); timerTela = setInterval(contar, 1000);
+}
+
 function telaConquistas() {
   tela(`<button class="btn sec" id="voltar">← Início</button><h1>🏅 Conquistas</h1>
     <div class="conqs">${CONQ.map(c => `<div class="conq ${S.conq[c[0]] ? 'tem' : ''}"><div class="ic">${c[1]}</div><b>${c[2]}</b><div class="peq">${c[3]}${S.conq[c[0]] ? ' · ' + S.conq[c[0]].split('-').reverse().join('/') : ''}</div></div>`).join('')}</div>`);
@@ -638,12 +711,39 @@ document.getElementById('pomoBtn').onclick = () => {
 document.getElementById('pomoReset').onclick = pomoZerar;
 document.getElementById('btnInicio').onclick = () => { fecharOverlay(); telaInicio(); };
 document.getElementById('menuBtn').onclick = abrirMenu;
+['nivelBox', 'streakChip', 'metaChip'].forEach(id => {      // nível, sequência e meta do topo abrem o perfil
+  const el = document.getElementById(id);
+  el.setAttribute('role', 'button'); el.tabIndex = 0; el.classList.add('clicavel');
+  el.onclick = () => { fecharOverlay(); telaPerfil(); };
+  el.onkeydown = e => { if (e.key === 'Enter') el.onclick(); };
+});
 
 /* ---------- camada por cima: menu e tutorial ---------- */
 const ov = document.getElementById('overlay');
-function abrirOverlay(html, teclasFn) { ov.innerHTML = html; ov.hidden = false; teclasOverlay = teclasFn || (e => { if (e.key === 'Escape') fecharOverlay(); }); }
-function fecharOverlay() { ov.hidden = true; ov.innerHTML = ''; teclasOverlay = null; }
+function abrirOverlay(html, teclasFn) { ov.innerHTML = html; ov.hidden = false; ov.scrollTop = 0; teclasOverlay = teclasFn || (e => { if (e.key === 'Escape') fecharOverlay(); }); }
+const filaJanelas = [];                       // janelas que esperam o menu/tutorial fechar para aparecer
+function fecharOverlay() {
+  ov.hidden = true; ov.innerHTML = ''; teclasOverlay = null;
+  if (filaJanelas.length) setTimeout(() => { if (ov.hidden && filaJanelas.length) filaJanelas.shift()(); }, 250);
+}
 ov.addEventListener('click', e => { if (e.target === ov && ov.dataset.tipo === 'menu') fecharOverlay(); });
+/* janela (caixa de diálogo) por cima de tudo; só fecha pelos botões ou pelo ✕ */
+function abrirJanela({ icone, titulo, corpo, botoes, tipo }) {
+  const mostrar = () => {
+    ov.dataset.tipo = tipo || 'janela';
+    abrirOverlay(`<div class="folha janela" role="dialog" aria-modal="true" aria-labelledby="jTit">
+      <div class="cab"><h2 id="jTit">${icone ? icone + ' ' : ''}${titulo}</h2><button class="btn sec" id="jFechar" aria-label="Fechar">✕</button></div>
+      <div class="janela-corpo">${corpo}</div>
+      <div class="janela-botoes">${(botoes || []).map((b, i) => `<button class="btn ${b.cls || 'sec'}" data-jb="${i}">${b.txt}</button>`).join('')}</div></div>`);
+    document.getElementById('jFechar').onclick = fecharOverlay;
+    ov.querySelectorAll('[data-jb]').forEach(el => el.onclick = () => {
+      const b = botoes[+el.dataset.jb];
+      fecharOverlay();
+      if (b.acao) b.acao();
+    });
+  };
+  if (ov.hidden) mostrar(); else filaJanelas.push(mostrar);
+}
 
 function abrirMenu() {
   const f = S.cfg.fonte;
@@ -653,6 +753,7 @@ function abrirMenu() {
     <p style="margin:.2em 0 .4em"><b>Tamanho da letra</b></p>
     <div class="seg"><button class="aP ${f === 'p' ? 'on' : ''}" data-f="p">A pequena</button><button class="aM ${f === 'm' ? 'on' : ''}" data-f="m">A média</button><button class="aG ${f === 'g' ? 'on' : ''}" data-f="g">A grande</button></div>
     <div class="menulista">
+      <button class="btn sec" id="mPerfil">👤 Meu perfil (nível, XP, sequência, meta)</button>
       <button class="btn sec" id="mTut">📖 Ver tutorial</button>
       <button class="btn sec" id="mCfg">⚙️ Ajustes (pomodoro, meta diária)</button>
       <button class="btn sec" id="mBkp">💾 Backup do progresso (PC ↔ celular)</button>
@@ -673,6 +774,7 @@ function abrirMenu() {
   document.getElementById('mFechar').onclick = fecharOverlay;
   ov.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.cfg.fonte = b.dataset.f; salvar(); topo(); abrirMenu(); });
   document.getElementById('mTut').onclick = () => abrirTutorial();
+  document.getElementById('mPerfil').onclick = () => { fecharOverlay(); telaPerfil(); };
   document.getElementById('mCfg').onclick = () => { fecharOverlay(); telaAjustes(); };
   document.getElementById('mBkp').onclick = () => { fecharOverlay(); telaAjustes(); const p = document.getElementById('secBackup'); if (p) p.scrollIntoView(); };
   document.getElementById('mEst').onclick = () => { fecharOverlay(); telaEstatisticas(); };
@@ -689,24 +791,50 @@ function abrirMenu() {
 
 const TUT_KEY = 'rumoaobanco_tutorial_visto';
 const TUTORIAL = [
-  ['👋', 'Bem-vindo(a) ao Rumo ao Banco!', `<p>Estudo para <b>Técnico Bancário</b> (BB e Caixa) em doses curtas: micro-aulas de 8–10 min, questões no estilo Cesgranrio e recompensas a cada passo.</p>
-    <p>São <b>10 matérias</b> do edital. A etiqueta em cada uma mostra quantas questões caíram na última prova do BB e da Caixa: comece pelas que valem mais.</p>`],
-  ['📖', 'Aula → questões', `<ul><li>Toque em <b>▶ Próxima aula</b>: cartões curtos, com exemplos, pegadinhas e um resumo no fim.</li>
-    <li>Depois vêm as <b>questões</b>. Só depois de responder aparece se acertou e o comentário de <b>cada alternativa</b>.</li>
-    <li>Dia sem vontade? <b>🐢 Só 3 questões</b>. Começar é o mais difícil.</li></ul>`],
-  ['🔁', 'Revisão e foco', `<ul><li>Errou? A questão volta em <b>🔁 Revisar erros</b> no dia seguinte e depois em 3, 7, 15 e 30 dias, até fixar.</li>
-    <li>Toque no <b>🍅</b> (no alto) para um bloco de <b>15 min de foco</b> + pausa de 5. Dá para mudar o tempo no menu ☰ > Ajustes.</li></ul>`],
-  ['⭐', 'XP, nível e sequência', `<ul><li>Cada acerto dá <b>XP</b> (e errar também dá um pouquinho: tentar conta!). Acertos seguidos dão bônus de <b>combo 🔥</b>.</li>
-    <li><b>🎯 Meta do dia</b>: bata todo dia para manter a <b>sequência de dias</b> no alto da tela.</li>
-    <li>Suba de nível e desbloqueie <b>conquistas 🏅</b>.</li></ul>`],
-  ['💾', 'Seu progresso e o backup', `<p>O progresso fica salvo <b>neste aparelho</b>. Para não perder, ou para levar do PC para o celular:</p>
-    <ul><li>Menu <b>☰ > Backup</b> > <b>Copiar código do progresso</b> (ou salvar o arquivo).</li>
-    <li>Mande para você mesmo (WhatsApp, e-mail) e, no outro aparelho, <b>Restaurar do código</b>.</li></ul>`],
-  ['📲', 'Instale no celular', `<ul><li>No Android, abra o endereço do app no <b>Chrome</b> > menu <b>⋮</b> > <b>Instalar app</b>.</li>
-    <li>O ícone vai para a tela do celular e o app funciona <b>sem internet</b>.</li>
-    <li>iPhone: Safari > Compartilhar > Adicionar à Tela de Início.</li></ul>
+  ['👋', 'Bem-vindo(a) ao Rumo ao Banco!', `<p>Aqui você estuda para <b>Técnico Bancário</b> (BB e Caixa) em doses curtas: micro-aulas, questões no estilo da Cesgranrio e recompensas a cada passo.</p>
+    <p>Este tutorial mostra <b>onde tocar</b> para cada coisa e o que significa cada ícone. Leva 1 minuto.</p>
+    <p class="peq">Dá para rever quando quiser em <span class="ic-demo">☰</span> > <b>Ver tutorial</b>. Deslize para os lados ou use os botões.</p>`],
+  ['🧭', 'A barra do topo', `<ul class="lista-ic">
+    <li><span class="ic-demo">🏦</span> volta para a <b>tela inicial</b>, de qualquer lugar.</li>
+    <li><span class="ic-demo">Nv 1 <i class="mini-barra"></i></span> seu <b>nível</b>; a barrinha enche com o XP. <b>Toque nele</b> para abrir o <b>Meu perfil</b>, com todos os detalhes.</li>
+    <li><span class="ic-demo">🔥 3</span> <b>sequência</b>: quantos dias seguidos você estudou (qualquer XP vale). Ficou um dia inteiro sem estudar, volta a zero.</li>
+    <li><span class="ic-demo">🎯 40/100</span> <b>meta do dia</b>: XP de hoje / XP que você quer fazer por dia. Reinicia à meia-noite.</li>
+    <li><span class="ic-demo">🍅 15:00</span> <b>pomodoro</b>: toque para começar ou pausar um bloco de foco; <span class="ic-demo">↺</span> zera.</li>
+    <li><span class="ic-demo">☰</span> <b>menu</b> com todo o resto (veja o cartão 5).</li></ul>`],
+  ['🏠', 'A tela inicial', `<ul class="lista-ic">
+    <li><span class="ic-demo">⚡</span> <b>10 questões rápidas</b>: mistura de matérias; puxa primeiro o que você precisa revisar.</li>
+    <li><span class="ic-demo">🔁</span> <b>Revisar erros</b>: as questões que você errou voltam aqui depois de 1, 3, 7, 15 e 30 dias.</li>
+    <li><span class="ic-demo">🐢</span> <b>Só 3 questões</b>: para os dias sem vontade. Começar é o mais difícil.</li>
+    <li><span class="ic-demo">▶</span> <b>Próxima aula</b>: continua de onde você parou.</li>
+    <li><b>Matérias</b>: toque numa matéria para ver os tópicos; em cada um há <span class="ic-demo">📖 Aula</span> e <span class="ic-demo">✍️ Questões</span>. A barra mostra o quanto você já domina.</li></ul>`],
+  ['✍️', 'Aulas e questões', `<ul class="lista-ic">
+    <li><b>Na aula:</b> toque em <span class="ic-demo">Próximo →</span> (ou deslize) para passar os cartões. No meio há uma <b>checagem rápida</b>.</li>
+    <li><b>Nas questões:</b> toque na alternativa. Ela fica <span class="ok">verde</span> ou <span class="no">vermelha</span> e aparece o <b>porquê de cada alternativa</b> embaixo. Depois, <span class="ic-demo">Próxima →</span>.</li>
+    <li><span class="ic-demo">✕ Sair</span> a qualquer momento: o que você já respondeu fica salvo.</li>
+    <li>No computador: as teclas A–E respondem e Enter passa para a próxima.</li></ul>`],
+  ['☰', 'Onde mudar cada coisa', `<table class="t tut-tab">
+    <tr><th>Quero…</th><th>Onde tocar</th></tr>
+    <tr><td>ver nível, XP que falta, sequência e quando a meta reinicia</td><td>no <b>Nv</b> do topo, ou ☰ > <b>Meu perfil</b></td></tr>
+    <tr><td>mudar o tamanho da letra</td><td>☰ > <b>Tamanho da letra</b></td></tr>
+    <tr><td>ligar/desligar o som</td><td>☰ > <b>Som</b></td></tr>
+    <tr><td>mudar o tempo do pomodoro ou a meta do dia</td><td>☰ > <b>Ajustes</b></td></tr>
+    <tr><td>levar o progresso para outro aparelho</td><td>☰ > <b>Backup do progresso</b></td></tr>
+    <tr><td>ver meu acerto por matéria</td><td>☰ > <b>Estatísticas</b></td></tr>
+    <tr><td>ver minhas medalhas</td><td>☰ > <b>Conquistas</b></td></tr>
+    <tr><td>ligar/desligar o lembrete das 18h</td><td>☰ > <b>Lembrete das 18h</b></td></tr>
+    <tr><td>atualizar o app</td><td>☰ > <b>Checar atualizações</b></td></tr>
+    <tr><td>rever este tutorial</td><td>☰ > <b>Ver tutorial</b></td></tr></table>`],
+  ['⭐', 'Como ganhar XP', `<table class="t tut-tab">
+    <tr><td>Acertar uma questão</td><td><b>+10</b> (a partir do 3º acerto seguido, <b>+5</b> de combo)</td></tr>
+    <tr><td>Errar</td><td><b>+2</b> (tentar também conta!)</td></tr>
+    <tr><td>Terminar uma rodada</td><td><b>+15</b></td></tr>
+    <tr><td>Concluir uma aula nova</td><td><b>+20</b></td></tr>
+    <tr><td>Completar um pomodoro</td><td><b>+10</b></td></tr></table>
+    <p>O XP sobe o seu <b>nível</b> (com títulos novos) e enche a <b>meta do dia</b>. Bater a meta todo dia e manter a <b>sequência 🔥</b> é o que mais ajuda a criar o hábito.</p>`],
+  ['📲', 'No celular e o lembrete', `<ul class="lista-ic"><li><b>Instalar:</b> no Android, abra o endereço do app no <b>Chrome</b> > menu <b>⋮</b> > <b>Instalar app</b>. Ele funciona sem internet.</li>
+    <li><b>Lembrete das 18h:</b> se a meta do dia ainda não estiver feita, chega um lembrete; se já estiver, um parabéns.</li></ul>
     <div id="tutLembrete"></div>
-    <p>Este tutorial fica no menu <b>☰ > Ver tutorial</b>. Bons estudos! 💜</p>`]
+    <p>Bons estudos! 💜</p>`]
 ];
 function abrirTutorial() {
   let i = 0;
@@ -779,23 +907,65 @@ function marcarNovidade() {
     ini.parentNode.insertBefore(b, ini);
   }
 }
+/* compara "1.10" x "1.9" pelo número de cada parte */
+function cmpVer(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+  return 0;
+}
+/* versões do histórico entre "de" (exclusive) e "ate" (inclusive), da mais nova para a mais antiga */
+function versoesEntre(info, de, ate) {
+  const hist = (info && info.historico && info.historico.length) ? info.historico
+    : [{ numero: info.numero, data: info.data, novidades: info.novidades || [] }];
+  return hist.filter(v => (!de || cmpVer(v.numero, de) > 0) && cmpVer(v.numero, ate) <= 0)
+    .sort((a, b) => cmpVer(b.numero, a.numero));
+}
+const htmlVersoes = lista => lista.map(v => `<div class="versao-bloco">
+    <h3>Versão ${v.numero}${v.data ? ' <span class="peq">· ' + dataBR(v.data) + '</span>' : ''}</h3>
+    <ul>${(v.novidades || []).map(n => '<li>' + n + '</li>').join('')}</ul></div>`).join('');
+
+let atualizDispensada = null; try { atualizDispensada = sessionStorage.getItem('rumoaobanco_atualiz_dispensada'); } catch (e) {}
+const emAtividade = () => !!app.querySelector('.quiz, .aula');      // no meio de uma aula/questão: o aviso espera
+let avisoAtualizPendente = false;
+function janelaAtualizacao(pub, manual) {
+  if (!manual && (atualizDispensada === pub.numero)) return;         // "Agora não" nesta sessão: só a bolinha e o aviso
+  if (!manual && emAtividade()) { avisoAtualizPendente = true; return; }
+  avisoAtualizPendente = false;
+  if (!ov.hidden && ov.dataset.tipo === 'menu') fecharOverlay();      // veio do menu: fecha o menu e mostra a janela
+  const lista = versoesEntre(pub, VERSAO_APP.numero, pub.numero);
+  abrirJanela({ icone: '🔄', titulo: 'Atualização disponível', tipo: 'atualizacao',
+    corpo: `<p>A versão <b>${pub.numero}</b> já está disponível. Você está na ${VERSAO_APP.numero}.</p>
+      ${lista.length ? '<p class="peq" style="margin-bottom:4px">O que muda:</p>' + htmlVersoes(lista) : ''}
+      <p class="peq">Seu progresso continua salvo: a atualização só troca os arquivos do app (e antes ainda guarda uma cópia de segurança).</p>`,
+    botoes: [
+      { txt: 'Agora não', cls: 'sec', acao: () => { atualizDispensada = pub.numero; try { sessionStorage.setItem('rumoaobanco_atualiz_dispensada', pub.numero); } catch (e) {} toast('Tudo bem! Dá para atualizar depois pelo aviso na tela inicial ou em ☰ > Atualizar.'); } },
+      { txt: '🔄 Atualizar agora', cls: 'verde', acao: () => atualizarAgora(pub) }
+    ] });
+}
+let ultimaChecagem = 0;
 async function checarAtualizacoes(manual) {
   if (!location.protocol.startsWith('http')) {
     if (manual) toast('Esta é a cópia do PC aberta pelo arquivo. A atualização funciona no app instalado pelo endereço do site.');
     return;
   }
   if (!navigator.onLine) { if (manual) toast('📡 Sem internet agora. Conecte e tente de novo. (O app continua funcionando offline.)'); return; }
+  ultimaChecagem = Date.now();
   let pub;
   try { pub = await versaoPublicada(); }
   catch (e) { if (manual) toast('📡 Não consegui falar com o site agora. Tente de novo daqui a pouco.'); return; }
-  if (pub.numero === VERSAO_APP.numero) {
+  if (cmpVer(pub.numero, VERSAO_APP.numero) <= 0) {
     novaVersao = null; marcarNovidade();
-    if (manual) toast('✅ Você já está na versão mais recente (' + pub.numero + ').');
+    if (manual) toast('✅ Você já está na versão mais recente (' + VERSAO_APP.numero + ').');
     return;
   }
   novaVersao = pub; marcarNovidade();
-  if (manual) atualizarAgora(pub);
+  janelaAtualizacao(pub, manual);
 }
+/* detecção automática: ao abrir, a cada 30 min com o app aberto e ao voltar para o app (no máx. 1 vez a cada 10 min) */
+setInterval(() => { if (!document.hidden) checarAtualizacoes(false); }, 30 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - ultimaChecagem > 10 * 60 * 1000) checarAtualizacoes(false);
+});
 async function atualizarAgora(pub) {
   // 1) backup de segurança do progresso (o localStorage NÃO é apagado na atualização; isto é só garantia extra)
   salvar();
@@ -907,15 +1077,29 @@ function avisoLembrete() {                        // para quem já tinha visto o
   document.getElementById('alNao').onclick = () => { lembreteGuardar({ perguntado: true }); d.remove(); toast('Tudo bem! Fica no menu ☰ se quiser depois.'); };
 }
 
-function avisarSeAtualizou() {                 // roda ao abrir: mostra o resultado de uma atualização recém-feita
-  let de = null; try { de = sessionStorage.getItem('rumoaobanco_atualizando_de'); sessionStorage.removeItem('rumoaobanco_atualizando_de'); } catch (e) {}
-  if (!de) return;
-  if (de !== VERSAO_APP.numero) {
-    toast('✅ <b>Atualizado para a versão ' + VERSAO_APP.numero + '!</b> Seu progresso continua aqui.' +
-      (VERSAO_APP.novidades && VERSAO_APP.novidades.length ? '<br><span class="peq">Novidades: ' + VERSAO_APP.novidades.join(' · ') + '</span>' : ''), true);
-  } else {
-    toast('Não consegui atualizar agora. Tente "Checar atualizações" de novo com uma internet melhor.');
+/* Roda ao abrir. Compara a versão que está rodando com a última que este aparelho já viu:
+   se mudou (pelo botão Atualizar ou sozinha, em segundo plano), mostra "O que há de novo" com as novidades
+   de CADA versão nova, separadas. A janela só fecha quando a pessoa toca em fechar. */
+const KEY_VERSAO_VISTA = 'rumoaobanco_versao_vista';
+function avisarSeAtualizou(tutorialJaVisto) {
+  let tentou = null, vista = null;
+  try { tentou = sessionStorage.getItem('rumoaobanco_atualizando_de'); sessionStorage.removeItem('rumoaobanco_atualizando_de'); } catch (e) {}
+  try { vista = localStorage.getItem(KEY_VERSAO_VISTA); } catch (e) {}
+  // aparelhos que vieram da 1.3 ou anteriores ainda não guardavam a versão vista
+  if (!vista) vista = tentou || ((tutorialJaVisto || S.resp > 0) ? '1.3' : VERSAO_APP.numero);
+  try { localStorage.setItem(KEY_VERSAO_VISTA, VERSAO_APP.numero); } catch (e) {}
+  if (tentou && tentou === VERSAO_APP.numero) {
+    toast('Não consegui atualizar agora. Tente ☰ > "Checar atualizações" de novo com uma internet melhor.');
+    return;
   }
+  if (cmpVer(VERSAO_APP.numero, vista) <= 0) return;
+  const lista = versoesEntre(VERSAO_APP, vista, VERSAO_APP.numero);
+  if (!lista.length) return;
+  abrirJanela({ icone: '✨', titulo: 'O que há de novo', tipo: 'novidades',
+    corpo: `<p><b>Atualizado para a versão ${VERSAO_APP.numero}!</b> Seu progresso continua aqui.</p>
+      ${lista.length > 1 ? '<p class="peq">Você pulou ' + lista.length + ' versões de uma vez; aqui está o que cada uma trouxe:</p>' : ''}
+      ${htmlVersoes(lista)}`,
+    botoes: [{ txt: 'Entendi 👍', cls: 'verde' }] });
 }
 let pedidoInstalar = null;                 // Chrome/Android: guarda o convite para mostrar o botão "Instalar"
 window.addEventListener('beforeinstallprompt', e => {
@@ -933,7 +1117,7 @@ function instalar() {
 topo(); pomoTxt(); telaInicio();
 let tutVisto = false; try { tutVisto = !!localStorage.getItem(TUT_KEY); } catch (e) {}
 if (!tutVisto) abrirTutorial();                  // primeira abertura: mostra o tutorial uma vez
-avisarSeAtualizou();
+avisarSeAtualizou(tutVisto);
 espelhar();                                          // garante o espelho do progresso para o lembrete
 setTimeout(() => checarAtualizacoes(false), 2500);   // checagem silenciosa: só avisa, nunca atualiza sozinho
 setTimeout(manterLembrete, 4000);                    // renova a inscrição do lembrete, se ligado
