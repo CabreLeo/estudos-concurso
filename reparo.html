@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reparar o app – Rumo ao Banco</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#141826;color:#e8ecf5;margin:0;padding:24px;line-height:1.5}
+  .c{max-width:460px;margin:0 auto}
+  h1{font-size:1.4rem}
+  button{width:100%;padding:16px;border:0;border-radius:14px;background:#22c55e;color:#08130c;font-size:1.1rem;font-weight:700;margin:16px 0}
+  button:disabled{opacity:.6}
+  .peq{font-size:.9rem;color:#a9b2c7}
+  #st{font-weight:600}
+</style>
+</head>
+<body>
+<div class="c">
+  <h1>🔧 Reparar o app</h1>
+  <p>Use só se o app não consegue atualizar. Isto apaga os <b>arquivos do app</b> guardados no celular, para ele baixar a versão nova do site.</p>
+  <p class="peq">Seu progresso (XP, nível, sequência, questões, simulados, textos-base importados) <b>não é apagado</b>: ele fica guardado em outro lugar, que esta página não toca.</p>
+  <button id="b">Reparar agora</button>
+  <p id="st"></p>
+</div>
+<script>
+/* Não toca em localStorage nem IndexedDB (progresso). Só: service workers deste site e caches "rumo-ao-banco-*". */
+document.getElementById('b').onclick = async function () {
+  var b = this, st = document.getElementById('st');
+  b.disabled = true; st.textContent = '⏳ Reparando…';
+  try {
+    if ('serviceWorker' in navigator) {
+      var regs = await navigator.serviceWorker.getRegistrations();
+      for (var i = 0; i < regs.length; i++) await regs[i].unregister();
+    }
+    if (window.caches) {
+      var ks = await caches.keys();
+      for (var j = 0; j < ks.length; j++) if (ks[j].indexOf('rumo-ao-banco-') === 0) await caches.delete(ks[j]);
+    }
+    st.innerHTML = '✅ Pronto! Agora <b>feche o app de vez</b> (tire da lista de apps recentes) e abra de novo pelo ícone, com internet. Ele vai abrir já na versão nova.';
+  } catch (e) {
+    st.textContent = '❌ Não deu certo (' + (e && e.message || e) + '). Tente de novo.'; b.disabled = false;
+  }
+};
+</script>
+</body>
+</html>

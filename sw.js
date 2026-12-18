@@ -127,6 +127,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.searchParams.has('nc')) return;           // "Checar atualizações": sempre direto do site
+  if (url.pathname.endsWith('/reparo.html')) return;  // página de reparo: sempre do site, nunca do cache
   e.respondWith(versaoEscolhida().then(v => caches.open(PREFIXO + v)).then(async cache => {
     const salvo = await cache.match(e.request, { ignoreSearch: true });
     if (salvo) return salvo;
