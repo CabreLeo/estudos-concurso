@@ -25,17 +25,20 @@ const ARQUIVOS = [
 const ESCOLHA = PREFIXO + 'escolha';                // cache com {versao} = versão que o app deve abrir
 const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number);
   for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+const MIN_ESCOLHA = '1.7.1';                        // 1ª versão cuja página sabe pedir a troca ('aplicar')
 async function versaoEscolhida() {
+  const minha = self.APP_VERSAO.numero;
   try {
     const r = await (await caches.open(ESCOLHA)).match('escolha');
-    if (r) { const v = (await r.json()).versao; if (await caches.has(PREFIXO + v)) return v; }
+    if (r) {
+      const v = (await r.json()).versao;
+      // só segura uma versão antiga se a página dela souber pedir a troca; versões anteriores ficariam presas
+      if (cmpVer(v, MIN_ESCOLHA) >= 0 && (await caches.has(PREFIXO + v))) return v;
+    }
   } catch (e) {}
-  // sem escolha gravada (1ª instalação ou vindo de uma versão antiga do app): usa a mais nova que já estava instalada
-  const velhas = (await caches.keys()).filter(k => k.startsWith(PREFIXO) && k !== ESCOLHA && k !== VERSAO).map(k => k.slice(PREFIXO.length))
-    .filter(v => /^\d+(\.\d+)*$/.test(v)).sort(cmpVer);
-  const v = velhas.length ? velhas[velhas.length - 1] : self.APP_VERSAO.numero;
-  await gravarEscolha(v);
-  return v;
+  // sem escolha válida (1ª instalação ou vindo de uma versão sem o "Agora não"): usa a versão nova direto
+  await gravarEscolha(minha);
+  return minha;
 }
 async function gravarEscolha(v) {
   await (await caches.open(ESCOLHA)).put('escolha', new Response(JSON.stringify({ versao: v }), { headers: { 'Content-Type': 'application/json' } }));

@@ -5,9 +5,10 @@
    quando alguém pula mais de uma versão de uma vez.
    O que fica entre as chaves { } precisa continuar no formato JSON (aspas duplas, vírgulas entre os itens).
    O app instalado compara este número com o do site; o sw.js usa o mesmo número no nome do cache. */
-self.APP_VERSAO = {"numero": "1.7.2", "data": "2026-12-17",
- "novidades": ["Textos-base do BB: agora também é um botão só, que baixa o caderno oficial, salva uma cópia no celular e já importa"],
+self.APP_VERSAO = {"numero": "1.7.3", "data": "2026-12-17",
+ "novidades": ["Corrige a atualização que não funcionava para quem vinha da versão 1.7 ou anterior: o app ficava preso na versão antiga"],
  "historico": [
+  {"numero": "1.7.3", "data": "2026-12-17", "novidades": ["Corrige a atualização que não funcionava para quem vinha da versão 1.7 ou anterior: o app ficava preso na versão antiga"]},
   {"numero": "1.7.2", "data": "2026-12-17", "novidades": ["Textos-base do BB: agora também é um botão só, que baixa o caderno oficial, salva uma cópia no celular e já importa"]},
   {"numero": "1.7.1", "data": "2026-12-17", "novidades": ["“Agora não” na atualização agora vale de verdade: o app continua na versão que você usa até tocar em Atualizar, mesmo fechando e abrindo", "Textos-base da Caixa: um botão só baixa o caderno oficial, salva uma cópia no celular e já importa", "Textos-base do BB: o link agora abre o PDF oficial da Cesgranrio (2 toques: baixar e escolher o arquivo)"]},
   {"numero": "1.7", "data": "2026-12-17", "novidades": ["Novo simulado: Banco do Brasil 2023 – Escriturário (Agente Comercial), 70 questões da Cesgranrio, com os pesos da prova (total de 100 pontos)", "Resultado do BB por microrregião (com a cidade de cada uma), usando as notas oficiais dos 6.363 classificados", "Simulados agora calculam a nota com o peso de cada questão e aplicam a regra de eliminação de cada edital (no BB, zerar uma disciplina elimina)"]},
