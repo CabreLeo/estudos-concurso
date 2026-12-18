@@ -321,8 +321,8 @@ function telaInicio() {
   if (typeof novaVersao !== 'undefined' && novaVersao) marcarNovidade();
   if (typeof avisoAtualizPendente !== 'undefined' && avisoAtualizPendente && novaVersao) janelaAtualizacao(novaVersao, false);  // aviso que esperou a aula/questão acabar
   if (typeof avisoLembrete === 'function' && localStorage.getItem('rumoaobanco_tutorial_visto')) avisoLembrete();
-  document.getElementById('b10').onclick = () => iniciarQuiz(selecionar(10), '10 questões rápidas');
-  document.getElementById('b3').onclick = () => iniciarQuiz(selecionar(3), 'Só 3 questões', { semDesculpa: true });
+  document.getElementById('b10').onclick = () => quizRapido(10, '10 questões rápidas');
+  document.getElementById('b3').onclick = () => quizRapido(3, 'Só 3 questões', { semDesculpa: true });
   document.getElementById('bSim').onclick = telaSimulados;
   const bro = document.getElementById('bRefOff'); if (bro) bro.onclick = () => { S.reforco = null; salvar(); toast('Reforço desligado. As sugestões voltam ao normal.'); telaInicio(); };
   if (rev) document.getElementById('bRev').onclick = () => iniciarQuiz(pendentesRevisao().slice(0, 10), 'Revisão dos erros', { revisao: true });
@@ -385,8 +385,8 @@ function ordenarPrioridade(ids) {
   const g5 = ids.filter(recente).sort((a, b) => ts(a) - ts(b));
   return [...g1, ...g2, ...g3, ...g4, ...g5];
 }
-function selecionar(n, mid) {
-  const todos = Object.keys(QIDX).filter(id => !mid || QIDX[id].m.id === mid);
+function selecionar(n, mid, base) {
+  const todos = base || Object.keys(QIDX).filter(id => !mid || QIDX[id].m.id === mid);
   if (!mid && S.reforco && S.reforco.materias && S.reforco.materias.length) {
     // reforço: ~60% das questões das matérias fracas do simulado (mais das piores), o resto da mistura normal
     const nRef = Math.round(n * 0.6), ws = S.reforco.materias.map(x => ({ m: x.m, w: Math.max(5, 100 - x.pct) }));
@@ -397,6 +397,26 @@ function selecionar(n, mid) {
     return embaralhar(ref);
   }
   return embaralhar(ordenarPrioridade(todos).slice(0, n));
+}
+
+/* Modos rápidos ("10 questões rápidas" e "Só 3 questões"): só questões de aulas já concluídas,
+   mais as já respondidas antes (a revisão espaçada continua entrando). Faltando questões, leva à próxima aula. */
+function idsLiberados() {
+  return Object.keys(QIDX).filter(id => S.aulas[QIDX[id].m.id + '.' + QIDX[id].t.id] || S.q[id]);
+}
+function quizRapido(n, nome, op) {
+  const pool = idsLiberados();
+  if (pool.length >= n) { iniciarQuiz(selecionar(n, null, pool), nome, op); return; }
+  const prox = proximaAula(), irAula = prox && { txt: '▶ Ir para a próxima aula', cls: 'verde', acao: () => telaAula(prox.m.id, prox.t.id) };
+  const qual = prox ? `<p class="peq">Próxima aula: <b>${prox.m.icone} ${prox.m.nome} · ${prox.t.titulo}</b></p>` : '';
+  if (!pool.length) abrirJanela({ icone: '📚', titulo: 'Primeiro, uma aula rapidinha',
+    corpo: '<p>As questões rápidas usam só o conteúdo das aulas que você já viu. Assim você responde sabendo do que se trata, sem chute.</p>'
+      + '<p>Faça a primeira aula (leva uns 5 minutos) e as questões dela já ficam liberadas. 💪</p>' + qual,
+    botoes: [{ txt: 'Agora não', cls: 'sec' }, irAula].filter(Boolean) });
+  else abrirJanela({ icone: '📚', titulo: 'Poucas questões liberadas',
+    corpo: `<p>Das aulas que você já viu, há <b>${pool.length} ${pool.length === 1 ? 'questão' : 'questões'}</b> por enquanto (o modo pede ${n}).</p>`
+      + '<p>Dá para fazer essas agora ou ver mais uma aula para liberar outras.</p>' + qual,
+    botoes: [{ txt: `Fazer ${pool.length === 1 ? 'a questão' : 'as ' + pool.length}`, cls: 'sec', acao: () => iniciarQuiz(selecionar(pool.length, null, pool), nome, op) }, irAula].filter(Boolean) });
 }
 
 /* ---------- aula em cartões ---------- */
@@ -552,7 +572,7 @@ function iniciarQuiz(ids, nome, op) {
       </div>
       <p class="peq" style="margin-top:16px">Dica TDAH: levante, beba água e respire 1 minuto antes da próxima rodada. 💧</p>
     </div>`);
-    document.getElementById('mais').onclick = () => iniciarQuiz(selecionar(10, op.voltar), op.voltar ? matPorId(op.voltar).nome : '10 questões rápidas', { voltar: op.voltar });
+    document.getElementById('mais').onclick = () => op.voltar ? iniciarQuiz(selecionar(10, op.voltar), matPorId(op.voltar).nome, { voltar: op.voltar }) : quizRapido(10, '10 questões rápidas');
     const br = document.getElementById('rev'); if (br) br.onclick = () => iniciarQuiz(pendentesRevisao().slice(0, 10), 'Revisão dos erros', { revisao: true });
     const bm = document.getElementById('mat'); if (bm) bm.onclick = () => telaMateria(op.voltar);
     document.getElementById('ini').onclick = telaInicio;
@@ -1312,7 +1332,7 @@ const TUTORIAL = [
     <li><span class="ic-demo">🍅 15:00</span> <b>foco (pomodoro)</b>: toque para abrir o painel do foco, com os tempos, a explicação e o botão de começar. Lá dá para marcar "não mostrar novamente": aí o 🍅 começa e pausa direto. <span class="ic-demo">↺</span> zera.</li>
     <li><span class="ic-demo">☰</span> <b>menu</b> com todo o resto (veja o cartão 5).</li></ul>`],
   ['🏠', 'A tela inicial', `<ul class="lista-ic">
-    <li><span class="ic-demo">⚡</span> <b>10 questões rápidas</b>: mistura de matérias. Vêm primeiro as que você nunca fez, depois as que errou e por último as que acertou (para revisar). As que você acabou de responder ficam para depois.</li>
+    <li><span class="ic-demo">⚡</span> <b>10 questões rápidas</b>: mistura das matérias das aulas que você já viu. Vêm primeiro as que você nunca fez, depois as que errou e por último as que acertou (para revisar). As que você acabou de responder ficam para depois.</li>
     <li><span class="ic-demo">🔁</span> <b>Revisar erros</b>: as questões que você errou voltam aqui depois de 1, 3, 7, 15 e 30 dias.</li>
     <li><span class="ic-demo">🐢</span> <b>Só 3 questões</b>: para os dias sem vontade. Começar é o mais difícil.</li>
     <li><span class="ic-demo">▶</span> <b>Próxima aula</b>: continua de onde você parou (com reforço programado, vira <span class="ic-demo">🎯</span> e sugere os seus pontos fracos).</li>
